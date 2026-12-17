@@ -1,0 +1,457 @@
+<a class="skip-link" href="#main-content">Skip to content</a>
+
+@if (menuOpen()) {
+  <button type="button" class="nav-scrim" aria-label="Close navigation" (click)="menuOpen.set(false)"></button>
+}
+
+<header class="site-header" [class.scrolled]="scrolled()">
+  <div class="header-inner">
+    <a class="brand" routerLink="/welcome" aria-label="SPMS home" (click)="menuOpen.set(false)">
+      <span class="brand-mark"><img src="/spms-emblem.png" alt="" /></span>
+      <span class="brand-text">
+        <strong>SPMS</strong>
+        <small>USTP Villanueva</small>
+      </span>
+    </a>
+
+    <nav class="site-nav" aria-label="Primary navigation">
+      <a href="#home" [class.active]="activeSection() === 'home'" (click)="scrollTo($event, 'home')">Home</a>
+      <a href="#how" [class.active]="activeSection() === 'how'" (click)="scrollTo($event, 'how')">How it works</a>
+      <a href="#roles" [class.active]="activeSection() === 'roles'" (click)="scrollTo($event, 'roles')">Roles</a>
+      <a href="#features" [class.active]="activeSection() === 'features'" (click)="scrollTo($event, 'features')">Features</a>
+      <a href="#faq" [class.active]="activeSection() === 'faq'" (click)="scrollTo($event, 'faq')">FAQ</a>
+    </nav>
+
+    <div class="header-actions">
+      <button
+        type="button"
+        class="icon-button"
+        (click)="theme.toggle()"
+        [attr.aria-label]="theme.isDark() ? 'Switch to light mode' : 'Switch to dark mode'"
+        [attr.title]="theme.isDark() ? 'Light mode' : 'Dark mode'"
+      >
+        @if (theme.isDark()) {
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="4" />
+            <path d="M12 2v2" /><path d="M12 20v2" /><path d="m4.93 4.93 1.41 1.41" />
+            <path d="m17.66 17.66 1.41 1.41" /><path d="M2 12h2" /><path d="M20 12h2" />
+            <path d="m6.34 17.66-1.41 1.41" /><path d="m19.07 4.93-1.41 1.41" />
+          </svg>
+        } @else {
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+          </svg>
+        }
+      </button>
+      <a class="btn btn-primary header-cta" routerLink="/login">
+        Sign in
+        <svg class="icon arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /><path d="m13 6 6 6-6 6" /></svg>
+      </a>
+      <button
+        type="button"
+        class="menu-toggle"
+        [class.open]="menuOpen()"
+        [attr.aria-expanded]="menuOpen()"
+        aria-controls="mobile-nav"
+        aria-label="Toggle navigation menu"
+        (click)="menuOpen.set(!menuOpen())"
+      >
+        <span></span><span></span><span></span>
+      </button>
+    </div>
+  </div>
+
+  @if (menuOpen()) {
+    <div class="mobile-panel" id="mobile-nav">
+      <nav aria-label="Mobile navigation">
+        <a href="#home" [class.active]="activeSection() === 'home'" (click)="scrollTo($event, 'home')">Home</a>
+        <a href="#how" [class.active]="activeSection() === 'how'" (click)="scrollTo($event, 'how')">How it works</a>
+        <a href="#roles" [class.active]="activeSection() === 'roles'" (click)="scrollTo($event, 'roles')">Roles</a>
+        <a href="#features" [class.active]="activeSection() === 'features'" (click)="scrollTo($event, 'features')">Features</a>
+        <a href="#faq" [class.active]="activeSection() === 'faq'" (click)="scrollTo($event, 'faq')">FAQ</a>
+      </nav>
+      <div class="mobile-actions">
+        <a class="btn btn-primary btn-lg" routerLink="/login" (click)="menuOpen.set(false)">Sign in</a>
+        <a class="btn btn-ghost btn-lg" routerLink="/login" [queryParams]="{ mode: 'register' }" (click)="menuOpen.set(false)">Create account</a>
+      </div>
+    </div>
+  }
+</header>
+
+<main class="welcome-page" id="main-content">
+  <!-- ============================== HERO ============================== -->
+  <section class="hero" id="home" aria-labelledby="hero-title">
+    <div class="hero-copy">
+      <p class="kicker"><span class="kicker-dot" aria-hidden="true"></span> USTP Villanueva · Academic project workspace</p>
+      <h1 id="hero-title">Student Project<br /><em>Management System</em></h1>
+      <p class="hero-promise">Plan smarter. Assign fairly. Track every contribution.</p>
+      <p class="intro">
+        One shared workspace where student teams, project leaders, advisers, and administrators keep tasks,
+        deadlines, documents, and feedback in perfect sync.
+      </p>
+      <div class="hero-actions">
+        <a class="btn btn-primary btn-lg" routerLink="/login">
+          Sign in to your workspace
+          <svg class="icon arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /><path d="m13 6 6 6-6 6" /></svg>
+        </a>
+        <a class="btn btn-ghost btn-lg" href="#how" (click)="scrollTo($event, 'how')">
+          See how it works
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+        </a>
+      </div>
+      <ul class="hero-points" aria-label="Highlights">
+        <li><span class="pt-ico" aria-hidden="true"><svg class="tick" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10" /></svg></span>Free for USTP Villanueva</li>
+        <li><span class="pt-ico" aria-hidden="true"><svg class="tick" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10" /></svg></span>Role-based access</li>
+        <li><span class="pt-ico" aria-hidden="true"><svg class="tick" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10" /></svg></span>Works on any device</li>
+      </ul>
+    </div>
+
+    <div class="hero-art">
+      <div class="hero-glow" aria-hidden="true"></div>
+
+      <div class="preview" aria-hidden="true">
+        <div class="preview-chrome">
+          <span class="chrome-dots"><i></i><i></i><i></i></span>
+          <span class="preview-url">spms · project overview</span>
+          <span class="preview-live"><i></i> Live</span>
+        </div>
+        <div class="preview-body">
+          <div class="preview-head">
+            <div class="preview-title">
+              <small>Capstone · BSIT 4A</small>
+              <strong>Smart Campus Attendance</strong>
+            </div>
+            <div class="avatar-stack">
+              <span class="av blue">JM</span><span class="av green">AL</span><span class="av purple">RK</span><span class="av more">+2</span>
+            </div>
+          </div>
+
+          <div class="preview-stats">
+            <div class="pstat blue">
+              <small>Progress</small><b>72%</b>
+              <span class="pbar"><i style="--w: 72%"></i></span>
+            </div>
+            <div class="pstat green">
+              <small>Completed</small><b>18</b>
+              <span class="pbar"><i style="--w: 64%"></i></span>
+            </div>
+            <div class="pstat amber">
+              <small>Due soon</small><b>3</b>
+              <span class="pbar"><i style="--w: 38%"></i></span>
+            </div>
+          </div>
+
+          <div class="preview-panel">
+            <div class="pp-head">
+              <span>Upcoming tasks</span>
+              <em>This week</em>
+            </div>
+            <div class="ptask">
+              <span class="pt-check done"><svg class="icon" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10" /></svg></span>
+              <div class="pt-copy"><strong>System architecture draft</strong><small>Assigned to J. Mercado</small></div>
+              <span class="pill green">Done</span>
+            </div>
+            <div class="ptask">
+              <span class="pt-check"></span>
+              <div class="pt-copy"><strong>Chapter 2 — Review of Literature</strong><small>Due tomorrow · A. Lim</small></div>
+              <span class="pill amber">In progress</span>
+            </div>
+            <div class="ptask">
+              <span class="pt-check"></span>
+              <div class="pt-copy"><strong>UI prototype walkthrough</strong><small>Due Friday · R. Kim</small></div>
+              <span class="pill blue">To do</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="float-badge float-sync" aria-hidden="true">
+        <span class="fb-icon green"><svg class="icon" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10" /></svg></span>
+        <div><strong>Work in sync</strong><small>One shared workspace</small></div>
+      </div>
+      <div class="float-badge float-review" aria-hidden="true">
+        <span class="fb-icon amber"><svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg></span>
+        <div><strong>4 pending reviews</strong><small>Adviser feedback ready</small></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================== HOW IT WORKS ============================== -->
+  <section class="how section" id="how" aria-labelledby="how-title">
+    <div class="section-inner">
+      <div class="band">
+        <div class="section-head" data-reveal>
+          <div>
+            <p class="eyebrow">How it works</p>
+            <h2 id="how-title">From kickoff to final submission in four clear steps</h2>
+          </div>
+          <p class="section-lead">
+            A simple flow that keeps student teams accountable and advisers informed from day one.
+          </p>
+        </div>
+
+        <ol class="steps">
+          @for (step of steps; track step.number; let i = $index) {
+            <li class="step" [attr.data-tone]="step.tone" data-reveal [style.transition-delay]="(i * 70) + 'ms'">
+              <div class="step-top">
+                <span class="icon-tile">
+                  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                    @for (d of iconPaths(step.icon); track d) {<path [attr.d]="d" />}
+                  </svg>
+                </span>
+                <span class="step-number">{{ step.number }}</span>
+              </div>
+              <h3>{{ step.title }}</h3>
+              <p>{{ step.description }}</p>
+            </li>
+          }
+        </ol>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================== ROLES ============================== -->
+  <section class="roles section" id="roles" aria-labelledby="roles-title">
+    <div class="section-inner">
+      <div class="section-head center" data-reveal>
+        <p class="eyebrow">Built for every role</p>
+        <h2 id="roles-title">One platform, four focused experiences</h2>
+        <p class="section-lead">Choose a role to preview the workspace it unlocks.</p>
+      </div>
+
+      <div class="role-tabs" role="tablist" aria-label="Select a role">
+        @for (role of roles; track role.key; let i = $index) {
+          <button
+            type="button"
+            role="tab"
+            class="role-tab"
+            [attr.id]="'role-tab-' + role.key"
+            [attr.aria-selected]="activeRole() === role.key"
+            [attr.aria-controls]="'role-panel'"
+            [attr.tabindex]="activeRole() === role.key ? 0 : -1"
+            [attr.data-tone]="role.tone"
+            [class.active]="activeRole() === role.key"
+            (click)="selectRole(role.key)"
+            (keydown)="onRoleKeydown($event, i)"
+          >
+            <span class="role-tab-icon">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                @for (d of iconPaths(role.icon); track d) {<path [attr.d]="d" />}
+              </svg>
+            </span>
+            <span class="role-tab-text">
+              <strong>{{ role.label }}</strong>
+              <small>{{ role.tagline }}</small>
+            </span>
+          </button>
+        }
+      </div>
+
+      @let role = activeRoleInfo();
+      <div
+        class="role-panel"
+        id="role-panel"
+        role="tabpanel"
+        [attr.aria-labelledby]="'role-tab-' + role.key"
+        [attr.data-tone]="role.tone"
+        tabindex="0"
+      >
+        <div class="role-copy">
+          <span class="role-badge">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+              @for (d of iconPaths(role.icon); track d) {<path [attr.d]="d" />}
+            </svg>
+            {{ role.label }}
+          </span>
+          <h3>{{ role.tagline }}</h3>
+          <p>{{ role.description }}</p>
+          <ul class="perk-list">
+            @for (perk of role.perks; track perk) {
+              <li>
+                <span class="perk-check" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10" /></svg></span>
+                {{ perk }}
+              </li>
+            }
+          </ul>
+          <a class="text-link" routerLink="/login" [queryParams]="{ mode: 'register' }">
+            Get started as {{ role.label.toLowerCase() }}
+            <svg class="icon arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /><path d="m13 6 6 6-6 6" /></svg>
+          </a>
+        </div>
+
+        <div class="role-preview">
+          <div class="role-preview-head">
+            <span>Sample workspace</span>
+            <span class="live-dot"><i></i> Live</span>
+          </div>
+          <div class="role-metrics">
+            @for (metric of role.metrics; track metric.label) {
+              <div class="role-metric" [attr.data-tone]="metric.tone">
+                <small>{{ metric.label }}</small>
+                <strong>{{ metric.value }}</strong>
+                <span class="metric-bar" aria-hidden="true"><i></i></span>
+              </div>
+            }
+          </div>
+          <div class="role-note">
+            <span class="role-note-ico" aria-hidden="true">
+              <svg class="icon" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></svg>
+            </span>
+            <p><strong>Everything in one place.</strong> Tasks, files, deadlines, and feedback stay connected to the project.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================== FEATURES ============================== -->
+  <section class="features section" id="features" aria-labelledby="features-title">
+    <div class="section-inner">
+      <div class="section-head" data-reveal>
+        <div>
+          <p class="eyebrow">Platform features</p>
+          <h2 id="features-title">The essentials that keep project work visible</h2>
+        </div>
+        <p class="section-lead">
+          Purpose-built for academic capstones and software engineering projects — nothing more, nothing less.
+        </p>
+      </div>
+
+      <div class="feature-grid">
+        @for (feature of features; track feature.title; let i = $index) {
+          <article class="feature-card" [attr.data-tone]="feature.tone" data-reveal [style.transition-delay]="((i % 3) * 70) + 'ms'">
+            <span class="icon-tile feature-icon">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                @for (d of iconPaths(feature.icon); track d) {<path [attr.d]="d" />}
+              </svg>
+            </span>
+            <h3>{{ feature.title }}</h3>
+            <p>{{ feature.description }}</p>
+          </article>
+        }
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================== CTA ============================== -->
+  <section class="cta-section" aria-labelledby="cta-title">
+    <div class="section-inner">
+      <div class="cta-band" data-reveal>
+        <div class="cta-copy">
+          <p class="eyebrow light">Start your next project here</p>
+          <h2 id="cta-title">Ready to make your project work visible?</h2>
+          <p>Sign in with your SPMS account or create a student account in under a minute.</p>
+        </div>
+        <div class="cta-actions">
+          <a class="btn btn-white btn-lg" routerLink="/login">
+            Sign in
+            <svg class="icon arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /><path d="m13 6 6 6-6 6" /></svg>
+          </a>
+          <a class="btn btn-outline-light btn-lg" routerLink="/login" [queryParams]="{ mode: 'register' }">Create account</a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================== FAQ ============================== -->
+  <section class="faq section" id="faq" aria-labelledby="faq-title">
+    <div class="section-inner faq-layout">
+      <div class="faq-intro" data-reveal>
+        <p class="eyebrow">Frequently asked</p>
+        <h2 id="faq-title">Questions, answered</h2>
+        <p class="section-lead">
+          Everything you need to know before signing in. Still stuck? Ask your project adviser or the department administrator.
+        </p>
+        <div class="faq-help">
+          <span class="faq-help-icon" aria-hidden="true">
+            <svg class="icon" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></svg>
+          </span>
+          <div>
+            <strong>Need help getting started?</strong>
+            <a routerLink="/login">Sign in and explore your workspace →</a>
+          </div>
+        </div>
+      </div>
+
+      <div class="faq-list" data-reveal>
+        @for (item of faqs; track item.question; let i = $index) {
+          <div class="faq-item" [class.open]="openFaq() === i">
+            <h3>
+              <button
+                type="button"
+                class="faq-q"
+                [attr.aria-expanded]="openFaq() === i"
+                [attr.aria-controls]="'faq-a-' + i"
+                (click)="toggleFaq(i)"
+              >
+                <span>{{ item.question }}</span>
+                <span class="faq-ico" aria-hidden="true">
+                  <svg class="icon" viewBox="0 0 24 24"><path d="M12 5v14" /><path d="M5 12h14" /></svg>
+                </span>
+              </button>
+            </h3>
+            @if (openFaq() === i) {
+              <div class="faq-a" [attr.id]="'faq-a-' + i" role="region">
+                <p>{{ item.answer }}</p>
+              </div>
+            }
+          </div>
+        }
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- ============================== FOOTER ============================== -->
+<footer class="site-footer">
+  <div class="footer-inner">
+    <div class="footer-brand">
+      <a class="brand" routerLink="/welcome" aria-label="SPMS home">
+        <span class="brand-mark"><img src="/spms-emblem.png" alt="" /></span>
+        <span class="brand-text">
+          <strong>SPMS</strong>
+          <small>USTP Villanueva</small>
+        </span>
+      </a>
+      <p>The Student Project Management System keeps academic teams organised, accountable, and aligned from proposal to final submission.</p>
+      <div class="footer-campus">
+        <span class="campus-mark" aria-hidden="true">USTP</span>
+        <span>University of Science and Technology of Southern Philippines<br />Villanueva Campus</span>
+      </div>
+    </div>
+
+    <nav class="footer-col" aria-label="Platform links">
+      <strong>Platform</strong>
+      <a href="#how" (click)="scrollTo($event, 'how')">How it works</a>
+      <a href="#roles" (click)="scrollTo($event, 'roles')">Roles</a>
+      <a href="#features" (click)="scrollTo($event, 'features')">Features</a>
+      <a href="#faq" (click)="scrollTo($event, 'faq')">FAQ</a>
+    </nav>
+
+    <nav class="footer-col" aria-label="Workspace links">
+      <strong>Workspace</strong>
+      <a routerLink="/login">Sign in</a>
+      <a routerLink="/login" [queryParams]="{ mode: 'register' }">Create account</a>
+      <a routerLink="/login">Student portal</a>
+      <a routerLink="/login">Adviser portal</a>
+    </nav>
+
+    <div class="footer-col">
+      <strong>Contact</strong>
+      <span>USTP Villanueva Campus</span>
+      <span>Claro M. Recto Ave., Poblacion</span>
+      <span>Villanueva, Misamis Oriental</span>
+      <span>Mon – Fri · 8:00 AM – 5:00 PM</span>
+    </div>
+  </div>
+  <div class="footer-bottom">
+    <span>© {{ year }} SPMS · Student Project Management System</span>
+    <span>Built for USTP Villanueva academic teams</span>
+  </div>
+</footer>
+
+@if (scrolled()) {
+  <button type="button" class="to-top" aria-label="Back to top" (click)="scrollTo($event, 'home')">
+    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m18 15-6-6-6 6" /></svg>
+  </button>
+}

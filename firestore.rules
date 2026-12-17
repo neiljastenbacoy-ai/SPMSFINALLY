@@ -1,0 +1,528 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null
+        && allowedInstitutionEmail(request.auth.token.email);
+    }
+
+    function allowedInstitutionEmail(email) {
+      return email is string
+        && email.matches('(?i)^[^@\\s]+@[^@\\s]+[.][^@\\s]+$');
+    }
+
+    function activeUser() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('isActive', true) == true;
+    }
+
+    function isAdmin() {
+      return activeUser()
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+
+    function isAdviser() {
+      return activeUser()
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'adviser';
+    }
+
+    function registrationOpen() {
+      return !exists(/databases/$(database)/documents/systemSettings/general)
+        || get(/databases/$(database)/documents/systemSettings/general).data.get('registrationOpen', true) == true;
+    }
+
+    function projectExists(projectId) {
+      return exists(/databases/$(database)/documents/projects/$(projectId));
+    }
+
+    function canAccessProject(projectId) {
+      return activeUser()
+        && projectExists(projectId)
+        && (
+          isAdmin()
+          || get(/databases/$(database)/documents/projects/$(projectId)).data.leaderId == request.auth.uid
+          || get(/databases/$(database)/documents/projects/$(projectId)).data.get('adviserId', '') == request.auth.uid
+          || request.auth.uid in get(/databases/$(database)/documents/projects/$(projectId)).data.get('memberIds', [])
+        );
+    }
+
+    function canManageProject(projectId) {
+      return (
+          activeUser()
+          &&
+          projectExists(projectId)
+          && get(/databases/$(database)/documents/projects/$(projectId)).data.leaderId == request.auth.uid
+        );
+    }
+
+    function validFileChunkId(chunkId, chunkIndex) {
+      return (chunkId == '0' && chunkIndex == 0)
+        || (chunkId == '1' && chunkIndex == 1)
+        || (chunkId == '2' && chunkIndex == 2)
+        || (chunkId == '3' && chunkIndex == 3)
+        || (chunkId == '4' && chunkIndex == 4)
+        || (chunkId == '5' && chunkIndex == 5)
+        || (chunkId == '6' && chunkIndex == 6)
+        || (chunkId == '7' && chunkIndex == 7)
+        || (chunkId == '8' && chunkIndex == 8)
+        || (chunkId == '9' && chunkIndex == 9);
+    }
+
+    function canUploadProjectFiles() {
+      return activeUser()
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['student', 'project_leader'];
+    }
+
+    match /users/{userId} {
+      allow read: if signedIn() && (request.auth.uid == userId || isAdmin());
+      allow create: if signedIn()
+        && allowedInstitutionEmail(request.resource.data.get('email', ''))
+        && (
+          isAdmin()
+          || request.resource.data.email == request.auth.token.email
+        )
+        && (
+          (
+            request.auth.uid == userId
+            && request.resource.data.role in ['student', 'adviser']
+            && (
+              (
+                request.resource.data.role == 'student'
+                && registrationOpen()
+                && request.resource.data.approvalStatus == 'approved'
+                && request.resource.data.isActive == true
+              )
+              || (
+                request.resource.data.role == 'adviser'
+                && request.resource.data.approvalStatus == 'pending'
+                && request.resource.data.isActive == false
+              )
+            )
+            && (
+              request.resource.data.role != 'student'
+              || !('programs' in get(/databases/$(database)/documents/systemSettings/general).data)
+              || get(/databases/$(database)/documents/systemSettings/general).data.programs.hasAny([
+                request.resource.data.get('program', '')
+              ])
+            )
+            && request.resource.data.keys().hasOnly([
+              'id', 'name', 'email', 'emailVerified', 'role', 'avatar', 'studentId', 'yearLevel', 'department', 'program', 'phone', 'bio', 'photoUrl', 'isActive', 'approvalStatus', 'employeeId', 'academicPosition', 'specialization', 'createdAt'
+            ])
+            && request.resource.data.get('createdAt', '') is string
+          )
+          || (
+            isAdmin()
+            && request.resource.data.role in ['student', 'project_leader', 'adviser', 'admin']
+            && request.resource.data.keys().hasOnly([
+              'id', 'name', 'email', 'emailVerified', 'role', 'avatar', 'studentId', 'yearLevel', 'department', 'program', 'phone', 'bio', 'photoUrl', 'isActive', 'approvalStatus', 'employeeId', 'academicPosition', 'specialization', 'createdAt'
+            ])
+            && request.resource.data.get('createdAt', '') is string
+          )
+        );
+      allow update: if (isAdmin()
+        && allowedInstitutionEmail(request.resource.data.get('email', '')))
+        || (
+          signedIn()
+          && request.auth.uid == userId
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['emailVerified'])
+          && request.resource.data.emailVerified == true
+        )
+        || (
+          activeUser()
+          && request.auth.uid == userId
+          && allowedInstitutionEmail(request.resource.data.get('email', ''))
+          && (
+            request.resource.data.email == resource.data.email
+            || request.resource.data.email == request.auth.token.email
+          )
+          && request.resource.data.role == resource.data.role
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'name', 'email', 'emailVerified', 'avatar', 'studentId', 'yearLevel', 'department', 'program', 'employeeId',
+            'academicPosition', 'specialization', 'phone', 'bio', 'photoUrl'
+          ])
+        );
+      allow delete: if isAdmin();
+    }
+
+    match /teamDirectory/{userId} {
+      allow read: if activeUser();
+      allow create: if signedIn()
+        && allowedInstitutionEmail(request.resource.data.get('email', ''))
+        && request.resource.data.get('createdAt', '') is string
+        && (
+          (
+            request.auth.uid == userId
+            && request.resource.data.email == request.auth.token.email
+            && request.resource.data.role in ['student', 'adviser']
+            && existsAfter(/databases/$(database)/documents/users/$(userId))
+            && getAfter(/databases/$(database)/documents/users/$(userId)).data.role == request.resource.data.role
+            && getAfter(/databases/$(database)/documents/users/$(userId)).data.approvalStatus == request.resource.data.approvalStatus
+            && getAfter(/databases/$(database)/documents/users/$(userId)).data.isActive == request.resource.data.isActive
+            && (
+              (
+                request.resource.data.role == 'student'
+                && registrationOpen()
+                && request.resource.data.approvalStatus == 'approved'
+                && request.resource.data.isActive == true
+              )
+              || (
+                request.resource.data.role == 'adviser'
+                && request.resource.data.approvalStatus == 'pending'
+                && request.resource.data.isActive == false
+              )
+            )
+          )
+          || (
+            isAdmin()
+            && request.resource.data.role in ['student', 'project_leader', 'adviser', 'admin']
+          )
+        );
+      allow update: if (isAdmin()
+        && allowedInstitutionEmail(request.resource.data.get('email', '')))
+        || (
+          activeUser()
+          && request.auth.uid == userId
+          && allowedInstitutionEmail(request.resource.data.get('email', ''))
+          && (
+            request.resource.data.email == resource.data.email
+            || request.resource.data.email == request.auth.token.email
+          )
+          && request.resource.data.role == resource.data.role
+          && request.resource.data.get('approvalStatus', 'approved') == resource.data.get('approvalStatus', 'approved')
+          && request.resource.data.get('isActive', true) == resource.data.get('isActive', true)
+        );
+      allow delete: if isAdmin();
+    }
+
+    match /projects/{projectId} {
+      // Single-document reads can resolve the projectId path wildcard.
+      allow get: if canAccessProject(projectId);
+      // Collection queries (list) evaluate rules per returned document; path
+      // wildcards are unbound for list requests, so get()/exists() on
+      // projects/$(projectId) can never be used here. Match the exact field
+      // filters used by DataService instead.
+      allow list: if activeUser()
+        && (
+          isAdmin()
+          || resource.data.leaderId == request.auth.uid
+          || resource.data.get('adviserId', '') == request.auth.uid
+          || request.auth.uid in resource.data.get('memberIds', [])
+        );
+      allow create: if activeUser()
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'project_leader'
+        && request.resource.data.leaderId == request.auth.uid
+        && request.resource.data.memberIds is list
+        && request.resource.data.get('feedback', []) == [];
+      allow update: if (
+          canManageProject(projectId)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'title', 'description', 'deadline', 'deadlineTime', 'adviserId',
+            'memberIds', 'status', 'progress', 'color'
+          ])
+        )
+        || (
+          isAdviser()
+          && resource.data.adviserId == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'progress'])
+        )
+        || (
+          isAdviser()
+          && resource.data.adviserId == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['feedback'])
+          && request.resource.data.feedback is list
+          && request.resource.data.feedback.hasAll(resource.data.get('feedback', []))
+          && request.resource.data.feedback.size() >= resource.data.get('feedback', []).size()
+          && request.resource.data.feedback.size() <= resource.data.get('feedback', []).size() + 1
+          && (
+            request.resource.data.feedback.size() == resource.data.get('feedback', []).size()
+            || (
+              request.resource.data.feedback[request.resource.data.feedback.size() - 1] is string
+              && request.resource.data.feedback[request.resource.data.feedback.size() - 1].size() > 0
+              && request.resource.data.feedback[request.resource.data.feedback.size() - 1].size() <= 2000
+            )
+          )
+        );
+      allow delete: if canManageProject(projectId);
+    }
+
+    match /tasks/{taskId} {
+      allow read: if canAccessProject(resource.data.projectId);
+      allow create: if canManageProject(request.resource.data.projectId)
+        && (
+          request.resource.data.assigneeId in get(/databases/$(database)/documents/projects/$(request.resource.data.projectId)).data.get('memberIds', [])
+          || request.resource.data.assigneeId == get(/databases/$(database)/documents/projects/$(request.resource.data.projectId)).data.leaderId
+        );
+      allow update: if canManageProject(resource.data.projectId)
+        || (
+          activeUser()
+          && resource.data.assigneeId == request.auth.uid
+          && request.resource.data.status in ['todo', 'in_progress']
+          && request.resource.data.get('completedAt', '') == ''
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'status', 'completedAt', 'priority', 'dueDate'
+          ])
+          && request.resource.data.priority in ['low', 'medium', 'high']
+          && request.resource.data.dueDate is string
+          && request.resource.data.dueDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        )
+        || (
+          activeUser()
+          && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'student'
+          && resource.data.assigneeId == request.auth.uid
+          && resource.data.status == 'in_progress'
+          && resource.data.get('submissionStatus', '') in ['', 'revision_requested', 'rejected']
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'submissionStatus', 'submissionFileId', 'submittedAt', 'reviewedAt', 'reviewedBy', 'reviewComment'
+          ])
+          && request.resource.data.submissionStatus == 'pending'
+          && request.resource.data.submissionFileId is string
+          && request.resource.data.submittedAt is string
+          && request.resource.data.reviewedAt == ''
+          && request.resource.data.reviewedBy == ''
+          && request.resource.data.reviewComment == ''
+          && request.resource.data.submittedAt.size() <= 40
+          && existsAfter(/databases/$(database)/documents/files/$(request.resource.data.submissionFileId))
+          && getAfter(/databases/$(database)/documents/files/$(request.resource.data.submissionFileId)).data.projectId == resource.data.projectId
+          && getAfter(/databases/$(database)/documents/files/$(request.resource.data.submissionFileId)).data.uploadedBy == request.auth.uid
+          && existsAfter(/databases/$(database)/documents/fileContents/$(request.resource.data.submissionFileId))
+          && getAfter(/databases/$(database)/documents/fileContents/$(request.resource.data.submissionFileId)).data.projectId == resource.data.projectId
+          && getAfter(/databases/$(database)/documents/fileContents/$(request.resource.data.submissionFileId)).data.uploadedBy == request.auth.uid
+          && getAfter(/databases/$(database)/documents/fileContents/$(request.resource.data.submissionFileId)).data.size == getAfter(/databases/$(database)/documents/files/$(request.resource.data.submissionFileId)).data.size
+          && getAfter(/databases/$(database)/documents/fileContents/$(request.resource.data.submissionFileId)).data.chunkCount is int
+          && getAfter(/databases/$(database)/documents/fileContents/$(request.resource.data.submissionFileId)).data.chunkCount >= 1
+          && getAfter(/databases/$(database)/documents/fileContents/$(request.resource.data.submissionFileId)).data.chunkCount <= 10
+          && existsAfter(/databases/$(database)/documents/fileContents/$(request.resource.data.submissionFileId)/chunks/0)
+          && getAfter(/databases/$(database)/documents/fileContents/$(request.resource.data.submissionFileId)/chunks/0).data.index == 0
+          && getAfter(/databases/$(database)/documents/fileContents/$(request.resource.data.submissionFileId)/chunks/0).data.uploadedBy == request.auth.uid
+          && get(/databases/$(database)/documents/projects/$(resource.data.projectId)).data.get('adviserId', '') != ''
+        )
+        || (
+          isAdviser()
+          && get(/databases/$(database)/documents/projects/$(resource.data.projectId)).data.get('adviserId', '') == request.auth.uid
+          && resource.data.get('submissionStatus', '') == 'pending'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'status', 'completedAt', 'submissionStatus', 'reviewedAt', 'reviewedBy', 'reviewComment'
+          ])
+          && request.resource.data.submissionStatus in ['approved', 'revision_requested', 'rejected']
+          && request.resource.data.reviewedAt is string
+          && request.resource.data.reviewedBy == request.auth.uid
+          && request.resource.data.reviewComment is string
+          && request.resource.data.reviewComment.size() <= 2000
+          && (
+            (
+              request.resource.data.submissionStatus == 'approved'
+              && request.resource.data.status == 'completed'
+              && request.resource.data.completedAt == request.resource.data.reviewedAt
+            )
+            || (
+              request.resource.data.submissionStatus in ['revision_requested', 'rejected']
+              && request.resource.data.status == 'in_progress'
+              && request.resource.data.completedAt == ''
+              && request.resource.data.reviewComment.size() > 0
+            )
+          )
+        );
+      allow delete: if canManageProject(resource.data.projectId);
+    }
+
+    // Adviser review notes attached to a single task. Readable by everyone on
+    // the project; writable by the adviser or the project leader.
+    match /taskComments/{commentId} {
+      allow read: if canAccessProject(resource.data.projectId);
+      allow create: if activeUser()
+        && request.resource.data.keys().hasOnly([
+          'id', 'taskId', 'projectId', 'authorId', 'authorName', 'authorRole', 'body', 'createdAt'
+        ])
+        && request.resource.data.id == commentId
+        && request.resource.data.authorId == request.auth.uid
+        && request.resource.data.authorName is string
+        && request.resource.data.body is string
+        && request.resource.data.body.size() > 0
+        && request.resource.data.body.size() <= 2000
+        && request.resource.data.createdAt is string
+        && canAccessProject(request.resource.data.projectId)
+        && (
+          get(/databases/$(database)/documents/projects/$(request.resource.data.projectId)).data.leaderId == request.auth.uid
+          || (
+            isAdviser()
+            && get(/databases/$(database)/documents/projects/$(request.resource.data.projectId)).data.get('adviserId', '') == request.auth.uid
+          )
+        );
+      allow update, delete: if false;
+    }
+
+    // Account notices. Admin and task-workflow notices are allowed; only recipients can mark them read.
+    match /notifications/{notificationId} {
+      allow read: if signedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if activeUser()
+        && request.resource.data.keys().hasOnly([
+          'userId', 'kind', 'title', 'body', 'createdAt', 'read', 'projectId', 'taskId'
+        ])
+        && request.resource.data.userId is string
+        && request.resource.data.kind is string
+        && request.resource.data.title is string
+        && request.resource.data.body is string
+        && request.resource.data.createdAt is string
+        && request.resource.data.read == false
+        && (
+          isAdmin()
+          || (
+            request.resource.data.kind == 'task_submission'
+            && request.resource.data.projectId is string
+            && request.resource.data.taskId is string
+            && getAfter(/databases/$(database)/documents/tasks/$(request.resource.data.taskId)).data.submissionStatus == 'pending'
+            && getAfter(/databases/$(database)/documents/tasks/$(request.resource.data.taskId)).data.assigneeId == request.auth.uid
+            && getAfter(/databases/$(database)/documents/tasks/$(request.resource.data.taskId)).data.projectId == request.resource.data.projectId
+            && get(/databases/$(database)/documents/projects/$(request.resource.data.projectId)).data.get('adviserId', '') == request.resource.data.userId
+          )
+          || (
+            request.resource.data.kind == 'task_reviewed'
+            && request.resource.data.projectId is string
+            && request.resource.data.taskId is string
+            && getAfter(/databases/$(database)/documents/tasks/$(request.resource.data.taskId)).data.reviewedBy == request.auth.uid
+            && getAfter(/databases/$(database)/documents/tasks/$(request.resource.data.taskId)).data.projectId == request.resource.data.projectId
+            && getAfter(/databases/$(database)/documents/tasks/$(request.resource.data.taskId)).data.assigneeId == request.resource.data.userId
+            && get(/databases/$(database)/documents/projects/$(request.resource.data.projectId)).data.get('adviserId', '') == request.auth.uid
+          )
+        );
+      allow update: if signedIn()
+        && resource.data.userId == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']);
+      allow delete: if isAdmin();
+    }
+
+    match /files/{fileId} {
+      allow read: if canAccessProject(resource.data.projectId);
+      allow create: if canUploadProjectFiles()
+        && request.resource.data.keys().hasOnly([
+          'id', 'name', 'projectId', 'uploadedBy', 'size', 'uploadedAt', 'type'
+        ])
+        && request.resource.data.uploadedBy == request.auth.uid
+        && request.resource.data.id == fileId
+        && request.resource.data.name is string
+        && request.resource.data.projectId is string
+        && request.resource.data.size is int
+        && request.resource.data.size >= 0
+        && request.resource.data.size <= 5242880
+        && request.resource.data.type is string
+        && existsAfter(/databases/$(database)/documents/fileContents/$(fileId))
+        && getAfter(/databases/$(database)/documents/fileContents/$(fileId)).data.projectId == request.resource.data.projectId
+        && getAfter(/databases/$(database)/documents/fileContents/$(fileId)).data.uploadedBy == request.auth.uid
+        && getAfter(/databases/$(database)/documents/fileContents/$(fileId)).data.contentType == request.resource.data.type
+        && getAfter(/databases/$(database)/documents/fileContents/$(fileId)).data.size == request.resource.data.size
+        && canAccessProject(request.resource.data.projectId);
+      allow delete: if canAccessProject(resource.data.projectId)
+        && (
+          resource.data.uploadedBy == request.auth.uid
+          || canManageProject(resource.data.projectId)
+        );
+      allow update: if false;
+    }
+
+    match /fileContents/{fileId} {
+      allow read: if canAccessProject(resource.data.projectId);
+      allow create: if canUploadProjectFiles()
+        && request.resource.data.keys().hasOnly([
+          'projectId', 'uploadedBy', 'contentType', 'size', 'chunkCount'
+        ])
+        && request.resource.data.uploadedBy == request.auth.uid
+        && request.resource.data.projectId is string
+        && request.resource.data.contentType is string
+        && request.resource.data.size is int
+        && request.resource.data.size >= 0
+        && request.resource.data.size <= 5242880
+        && request.resource.data.chunkCount is int
+        && request.resource.data.chunkCount >= 1
+        && request.resource.data.chunkCount <= 10
+        && existsAfter(/databases/$(database)/documents/files/$(fileId))
+        && getAfter(/databases/$(database)/documents/files/$(fileId)).data.projectId == request.resource.data.projectId
+        && getAfter(/databases/$(database)/documents/files/$(fileId)).data.uploadedBy == request.auth.uid
+        && getAfter(/databases/$(database)/documents/files/$(fileId)).data.type == request.resource.data.contentType
+        && getAfter(/databases/$(database)/documents/files/$(fileId)).data.size == request.resource.data.size
+        && canAccessProject(request.resource.data.projectId);
+      allow delete: if canAccessProject(resource.data.projectId)
+        && (
+          resource.data.uploadedBy == request.auth.uid
+          || canManageProject(resource.data.projectId)
+        );
+      allow update: if false;
+
+        match /chunks/{chunkId} {
+          allow read: if canAccessProject(resource.data.projectId);
+          allow create: if canUploadProjectFiles()
+            && request.resource.data.keys().hasOnly([
+              'projectId', 'uploadedBy', 'contentType', 'index', 'dataBase64'
+            ])
+            && request.resource.data.projectId is string
+            && request.resource.data.uploadedBy == request.auth.uid
+            && request.resource.data.contentType is string
+            && request.resource.data.index is int
+            && request.resource.data.index >= 0
+            && request.resource.data.index < 10
+            && validFileChunkId(chunkId, request.resource.data.index)
+            && request.resource.data.dataBase64 is string
+            && request.resource.data.dataBase64.size() <= 699052
+            && existsAfter(/databases/$(database)/documents/fileContents/$(fileId))
+            && getAfter(/databases/$(database)/documents/fileContents/$(fileId)).data.projectId == request.resource.data.projectId
+            && getAfter(/databases/$(database)/documents/fileContents/$(fileId)).data.uploadedBy == request.auth.uid
+            && getAfter(/databases/$(database)/documents/fileContents/$(fileId)).data.contentType == request.resource.data.contentType
+            && request.resource.data.index < getAfter(/databases/$(database)/documents/fileContents/$(fileId)).data.chunkCount
+            && canAccessProject(request.resource.data.projectId);
+          allow delete: if canAccessProject(resource.data.projectId)
+            && (
+              resource.data.uploadedBy == request.auth.uid
+              || canManageProject(resource.data.projectId)
+            );
+          allow update: if false;
+        }
+    }
+
+    match /activities/{activityId} {
+      allow read: if canAccessProject(resource.data.projectId);
+      allow create: if activeUser()
+        && request.resource.data.userId == request.auth.uid
+        && canAccessProject(request.resource.data.projectId);
+      allow update, delete: if false;
+    }
+
+    match /emailVerificationCodes/{userId} {
+      allow read: if signedIn() && request.auth.uid == userId;
+      allow create, update: if signedIn() && request.auth.uid == userId;
+      allow delete: if false;
+    }
+
+    match /mail/{mailId} {
+      allow create: if signedIn();
+      allow read, update, delete: if false;
+    }
+
+    match /systemSettings/{settingsId} {
+      allow read: if settingsId == 'general';
+      allow create, update: if isAdmin()
+        && request.resource.data.keys().hasOnly([
+          'academicYear', 'semester', 'registrationOpen', 'programs', 'updatedAt', 'updatedBy'
+        ])
+        && request.resource.data.academicYear is string
+        && request.resource.data.semester is string
+        && request.resource.data.registrationOpen is bool
+        && request.resource.data.programs is list
+        && request.resource.data.updatedBy == request.auth.uid;
+      allow delete: if false;
+    }
+
+    match /auditLogs/{auditId} {
+      allow read: if isAdmin();
+      allow create: if activeUser()
+        && request.resource.data.keys().hasOnly([
+          'action', 'actorId', 'actorName', 'targetId', 'targetName', 'details', 'createdAt'
+        ])
+        && request.resource.data.actorId == request.auth.uid
+        && request.resource.data.actorName is string
+        && request.resource.data.action is string
+        && request.resource.data.details is string
+        && request.resource.data.createdAt is string;
+      allow update, delete: if false;
+    }
+  }
+}

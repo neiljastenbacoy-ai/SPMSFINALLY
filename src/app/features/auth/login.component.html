@@ -1,0 +1,675 @@
+<a class="skip-link" href="#auth-card">Skip to form</a>
+
+<div class="login-page">
+  <!-- ============================== FORM PANE ============================== -->
+  <section class="auth-pane" aria-label="Sign in to SPMS">
+    <header class="topbar">
+      <a class="top-brand" routerLink="/welcome" aria-label="SPMS home">
+        <span class="top-brand-mark"><img src="/spms-emblem.png" alt="" /></span>
+        <span class="top-brand-copy">
+          <strong>SPMS</strong>
+          <small>USTP Villanueva</small>
+        </span>
+      </a>
+
+      <div class="topbar-actions">
+        <a class="top-link" routerLink="/welcome">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5" /><path d="m11 18-6-6 6-6" /></svg>
+          <span>Back to home</span>
+        </a>
+        <button
+          type="button"
+          class="theme-toggle"
+          (click)="theme.toggle()"
+          [attr.aria-label]="theme.isDark() ? 'Switch to light mode' : 'Switch to dark mode'"
+          [attr.title]="theme.isDark() ? 'Light mode' : 'Dark mode'"
+        >
+          @if (theme.isDark()) {
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2v2" /><path d="M12 20v2" /><path d="m4.93 4.93 1.41 1.41" />
+              <path d="m17.66 17.66 1.41 1.41" /><path d="M2 12h2" /><path d="M20 12h2" />
+              <path d="m6.34 17.66-1.41 1.41" /><path d="m19.07 4.93-1.41 1.41" />
+            </svg>
+          } @else {
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+            </svg>
+          }
+        </button>
+      </div>
+    </header>
+
+    <main class="auth-main">
+      <div class="auth-card" id="auth-card" tabindex="-1">
+        <div class="auth-card-glow" aria-hidden="true"></div>
+
+        <div class="mode-switch" role="group" aria-label="Authentication mode">
+          <button
+            type="button"
+            class="mode-btn"
+            [class.active]="!isRegistering()"
+            [attr.aria-pressed]="!isRegistering()"
+            [disabled]="loading() || resetLoading()"
+            (click)="setMode('login')"
+          >Sign in</button>
+          <button
+            type="button"
+            class="mode-btn"
+            [class.active]="isRegistering()"
+            [attr.aria-pressed]="isRegistering()"
+            [disabled]="loading() || resetLoading()"
+            (click)="setMode('register')"
+          >Create account</button>
+        </div>
+
+        <div class="card-head">
+          <p class="card-pill"><i aria-hidden="true"></i> SPMS · Project register</p>
+          <h1>{{ isRegistering() ? 'Create your account' : 'Welcome back' }}</h1>
+          <p class="card-sub">
+            @if (isRegistering()) {
+              Join your team’s project workspace in a couple of minutes.
+            } @else {
+              Sign in with your USTP Gmail account to open your workspace.
+            }
+          </p>
+        </div>
+
+        @if (isRegistering() && !registrationRole()) {
+          <!-- ------------------------------ role chooser ------------------------------ -->
+          <div class="role-chooser">
+            <h2 class="chooser-title">How will you use SPMS?</h2>
+            <p class="chooser-sub">Choose the account type that fits your role.</p>
+
+            <div class="role-options">
+              <button type="button" class="role-card" data-tone="purple" (click)="chooseRegistrationRole('adviser')">
+                <span class="role-icon" aria-hidden="true">
+                  <svg class="icon" viewBox="0 0 24 24">
+                    <rect x="3" y="4" width="18" height="12" rx="2" />
+                    <path d="M12 16v4" /><path d="M8 20h8" /><path d="m9 11 3-3 3 3" />
+                  </svg>
+                </span>
+                <span class="role-copy">
+                  <strong>Instructor</strong>
+                  <small>Adviser account for guiding and reviewing capstone projects.</small>
+                  <span class="role-tag">Admin approval required</span>
+                </span>
+                <svg class="icon role-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /><path d="m13 6 6 6-6 6" /></svg>
+              </button>
+
+              <button type="button" class="role-card" data-tone="blue" (click)="chooseRegistrationRole('student')">
+                <span class="role-icon" aria-hidden="true">
+                  <svg class="icon" viewBox="0 0 24 24">
+                    <path d="m2 9 10-5 10 5-10 5z" />
+                    <path d="M6 11.5V16c3 2.6 9 2.6 12 0v-4.5" />
+                    <path d="M22 9v6" />
+                  </svg>
+                </span>
+                <span class="role-copy">
+                  <strong>Student</strong>
+                  <small>Student account for joining your team and tracking your tasks.</small>
+                  <span class="role-tag">Instant access</span>
+                </span>
+                <svg class="icon role-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /><path d="m13 6 6 6-6 6" /></svg>
+              </button>
+            </div>
+
+            <p class="role-note">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 11v5" /><path d="M12 8h.01" /></svg>
+              Project leader access is assigned by your adviser or administrator.
+            </p>
+
+            <button type="button" class="back-link" (click)="setMode('login')">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5" /><path d="m11 18-6-6 6-6" /></svg>
+              Back to sign in
+            </button>
+          </div>
+        } @else {
+          <form class="auth-form" (ngSubmit)="onSubmit()" novalidate>
+            @if (isRegistering() && registrationRole()) {
+              <div class="role-context">
+                <span class="role-chip" [attr.data-tone]="registrationRole() === 'student' ? 'blue' : 'purple'">
+                  @if (registrationRole() === 'student') {
+                    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="m2 9 10-5 10 5-10 5z" />
+                      <path d="M6 11.5V16c3 2.6 9 2.6 12 0v-4.5" />
+                      <path d="M22 9v6" />
+                    </svg>
+                    Student account
+                  } @else {
+                    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                      <rect x="3" y="4" width="18" height="12" rx="2" />
+                      <path d="M12 16v4" /><path d="M8 20h8" /><path d="m9 11 3-3 3 3" />
+                    </svg>
+                    Instructor account
+                  }
+                </span>
+                <button type="button" class="role-change" [disabled]="loading()" (click)="backToRoleChooser()">Change role</button>
+              </div>
+
+              <div class="field-row">
+                <div class="field">
+                  <label class="label-text" for="login-first-name">First name</label>
+                  <div class="input-box" [class.is-invalid]="errorField() === 'login-first-name'">
+                    <span class="input-icon" aria-hidden="true">
+                      <svg class="icon" viewBox="0 0 24 24"><path d="M20 21a8 8 0 0 0-16 0" /><circle cx="12" cy="8" r="4" /></svg>
+                    </span>
+                    <input
+                      id="login-first-name"
+                      class="input-control"
+                      type="text"
+                      name="firstName"
+                      [(ngModel)]="firstName"
+                      placeholder="First name"
+                      autocomplete="given-name"
+                      [attr.aria-invalid]="errorField() === 'login-first-name'"
+                      (input)="clearError()"
+                    />
+                  </div>
+                </div>
+                <div class="field">
+                  <label class="label-text" for="login-last-name">Last name</label>
+                  <div class="input-box" [class.is-invalid]="errorField() === 'login-last-name'">
+                    <span class="input-icon" aria-hidden="true">
+                      <svg class="icon" viewBox="0 0 24 24"><path d="M20 21a8 8 0 0 0-16 0" /><circle cx="12" cy="8" r="4" /></svg>
+                    </span>
+                    <input
+                      id="login-last-name"
+                      class="input-control"
+                      type="text"
+                      name="lastName"
+                      [(ngModel)]="lastName"
+                      placeholder="Last name"
+                      autocomplete="family-name"
+                      [attr.aria-invalid]="errorField() === 'login-last-name'"
+                      (input)="clearError()"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              @if (registrationRole() === 'student') {
+                <div class="field-row">
+                  <div class="field">
+                    <label class="label-text" for="login-student-id">Student ID</label>
+                    <div class="input-box" [class.is-invalid]="errorField() === 'login-student-id'">
+                      <span class="input-icon" aria-hidden="true">
+                        <svg class="icon" viewBox="0 0 24 24">
+                          <rect x="3" y="5" width="18" height="14" rx="2" />
+                          <circle cx="9" cy="11" r="2" />
+                          <path d="M6.6 16c.6-1.3 4.2-1.3 4.8 0" />
+                          <path d="M14 10h4" /><path d="M14 14h3" />
+                        </svg>
+                      </span>
+                      <input
+                        id="login-student-id"
+                        class="input-control"
+                        type="text"
+                        name="studentId"
+                        [(ngModel)]="studentId"
+                        placeholder="Enter student ID"
+                        autocomplete="off"
+                        [attr.aria-invalid]="errorField() === 'login-student-id'"
+                        (input)="clearError()"
+                      />
+                    </div>
+                  </div>
+                  <div class="field">
+                    <label class="label-text" for="login-year-level">Year level</label>
+                    <div class="input-box" [class.is-invalid]="errorField() === 'login-year-level'">
+                      <span class="input-icon" aria-hidden="true">
+                        <svg class="icon" viewBox="0 0 24 24">
+                          <rect x="3" y="5" width="18" height="16" rx="2" />
+                          <path d="M8 3v4" /><path d="M16 3v4" /><path d="M3 10h18" />
+                        </svg>
+                      </span>
+                      <select
+                        id="login-year-level"
+                        class="input-control"
+                        name="yearLevel"
+                        [(ngModel)]="yearLevel"
+                        [attr.aria-invalid]="errorField() === 'login-year-level'"
+                        (change)="clearError()"
+                      >
+                        <option value="">Select year</option>
+                        <option value="1st Year">1st Year</option>
+                        <option value="2nd Year">2nd Year</option>
+                        <option value="3rd Year">3rd Year</option>
+                        <option value="4th Year">4th Year</option>
+                        <option value="5th Year">5th Year</option>
+                      </select>
+                      <span class="select-caret" aria-hidden="true">
+                        <svg class="icon" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></svg>
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="field">
+                  <label class="label-text" for="login-program">Program</label>
+                  <div class="input-box" [class.is-invalid]="errorField() === 'login-program'">
+                    <span class="input-icon" aria-hidden="true">
+                      <svg class="icon" viewBox="0 0 24 24">
+                        <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+                        <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
+                      </svg>
+                    </span>
+                    <select
+                      id="login-program"
+                      class="input-control"
+                      name="program"
+                      [(ngModel)]="program"
+                      autocomplete="organization"
+                      [attr.aria-invalid]="errorField() === 'login-program'"
+                      (change)="clearError()"
+                    >
+                      <option value="">Select program</option>
+                      @for (p of programCatalog.programs(); track p) {
+                        <option [value]="p">{{ p }}</option>
+                      }
+                    </select>
+                    <span class="select-caret" aria-hidden="true">
+                      <svg class="icon" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></svg>
+                    </span>
+                  </div>
+                </div>
+              } @else {
+                <div class="field">
+                  <label class="label-text" for="login-employee-id">Employee ID</label>
+                  <div class="input-box" [class.is-invalid]="errorField() === 'login-employee-id'">
+                    <span class="input-icon" aria-hidden="true">
+                      <svg class="icon" viewBox="0 0 24 24">
+                        <rect x="3" y="5" width="18" height="14" rx="2" />
+                        <circle cx="9" cy="11" r="2" />
+                        <path d="M6.6 16c.6-1.3 4.2-1.3 4.8 0" />
+                        <path d="M14 10h4" /><path d="M14 14h3" />
+                      </svg>
+                    </span>
+                    <input
+                      id="login-employee-id"
+                      class="input-control"
+                      type="text"
+                      name="employeeId"
+                      [(ngModel)]="employeeId"
+                      placeholder="Enter employee ID"
+                      autocomplete="off"
+                      [attr.aria-invalid]="errorField() === 'login-employee-id'"
+                      (input)="clearError()"
+                    />
+                  </div>
+                </div>
+
+                <div class="field">
+                  <label class="label-text" for="login-department">College / Department</label>
+                  <div class="input-box" [class.is-invalid]="errorField() === 'login-department'">
+                    <span class="input-icon" aria-hidden="true">
+                      <svg class="icon" viewBox="0 0 24 24">
+                        <path d="M4 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16" />
+                        <path d="M16 8h2a2 2 0 0 1 2 2v11" />
+                        <path d="M2 21h20" /><path d="M8 7h4" /><path d="M8 11h4" /><path d="M8 15h4" />
+                      </svg>
+                    </span>
+                    <select
+                      id="login-department"
+                      class="input-control"
+                      name="department"
+                      [(ngModel)]="department"
+                      [attr.aria-invalid]="errorField() === 'login-department'"
+                      (change)="clearError()"
+                    >
+                      <option value="">Select department</option>
+                      @for (d of departments; track d) {
+                        <option [value]="d">{{ d }}</option>
+                      }
+                    </select>
+                    <span class="select-caret" aria-hidden="true">
+                      <svg class="icon" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></svg>
+                    </span>
+                  </div>
+                </div>
+
+                <div class="field">
+                  <div class="label-row">
+                    <label class="label-text" for="login-specialization">Specialization</label>
+                    <span class="label-optional">Optional</span>
+                  </div>
+                  <div class="input-box">
+                    <span class="input-icon" aria-hidden="true">
+                      <svg class="icon" viewBox="0 0 24 24">
+                        <path d="m12 3 1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z" />
+                        <path d="M19 15v4" /><path d="M17 17h4" />
+                      </svg>
+                    </span>
+                    <input
+                      id="login-specialization"
+                      class="input-control"
+                      type="text"
+                      name="specialization"
+                      [(ngModel)]="specialization"
+                      placeholder="e.g. Software engineering"
+                      autocomplete="off"
+                      (input)="clearError()"
+                    />
+                  </div>
+                </div>
+              }
+            }
+
+            <div class="field">
+              <label class="label-text" for="login-email">Email address</label>
+              <div class="input-box" [class.is-invalid]="errorField() === 'login-email'">
+                <span class="input-icon" aria-hidden="true">
+                  <svg class="icon" viewBox="0 0 24 24">
+                    <rect x="3" y="5" width="18" height="14" rx="2" />
+                    <path d="m3.5 7 8.5 6 8.5-6" />
+                  </svg>
+                </span>
+                <input
+                  id="login-email"
+                  class="input-control"
+                  type="email"
+                  name="email"
+                  [(ngModel)]="email"
+                  placeholder="name@example.com"
+                  autocomplete="username"
+                  inputmode="email"
+                  [attr.aria-invalid]="errorField() === 'login-email'"
+                  (input)="clearError()"
+                />
+              </div>
+            </div>
+
+            <div class="field">
+              <div class="label-row">
+                <label class="label-text" for="login-password">Password</label>
+                @if (!isRegistering()) {
+                  <button
+                    type="button"
+                    class="label-link"
+                    [disabled]="loading() || resetLoading()"
+                    (click)="resetPassword()"
+                  >{{ resetLoading() ? 'Sending…' : 'Forgot password?' }}</button>
+                }
+              </div>
+              <div class="input-box has-action" [class.is-invalid]="errorField() === 'login-password'">
+                <span class="input-icon" aria-hidden="true">
+                  <svg class="icon" viewBox="0 0 24 24">
+                    <rect x="4" y="10" width="16" height="11" rx="2" />
+                    <path d="M8 10V7a4 4 0 0 1 8 0v3" />
+                    <path d="M12 14v3" />
+                  </svg>
+                </span>
+                <input
+                  id="login-password"
+                  class="input-control"
+                  [type]="showPassword() ? 'text' : 'password'"
+                  name="password"
+                  [(ngModel)]="password"
+                  placeholder="Enter your password"
+                  [attr.autocomplete]="isRegistering() ? 'new-password' : 'current-password'"
+                  [attr.aria-describedby]="isRegistering() ? 'login-password-rules' : null"
+                  [attr.aria-invalid]="errorField() === 'login-password'"
+                  (input)="clearError()"
+                  (keydown)="checkCapsLock($event)"
+                  (keyup)="checkCapsLock($event)"
+                  (blur)="capsLock.set(false)"
+                />
+                <button
+                  type="button"
+                  class="pw-toggle"
+                  (click)="showPassword.set(!showPassword())"
+                  [attr.aria-label]="showPassword() ? 'Hide password' : 'Show password'"
+                  [attr.aria-pressed]="showPassword()"
+                  [attr.title]="showPassword() ? 'Hide password' : 'Show password'"
+                >
+                  @if (showPassword()) {
+                    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="m3 3 18 18" />
+                      <path d="M10.6 5.1A10.9 10.9 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-3.3 4.2" />
+                      <path d="M6.6 6.6C3.7 8.4 2 12 2 12s3.6 7 10 7c1.6 0 3-.4 4.3-1" />
+                      <path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" />
+                    </svg>
+                  } @else {
+                    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" />
+                      <circle cx="12" cy="12" r="3" />
+                    </svg>
+                  }
+                </button>
+              </div>
+              @if (capsLock()) {
+                <p class="caps-hint" role="status">
+                  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6-6 6 6" /><path d="M8 9h8v5H8z" /><path d="M10 20h4" /><path d="M12 14v6" /></svg>
+                  Caps Lock is on.
+                </p>
+              }
+              @if (isRegistering()) {
+                <ul class="pw-rules" id="login-password-rules" aria-label="Password requirement">
+                  <li [class.ok]="password.length >= 6">
+                    <span class="rule-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12 5 5 9-10" /></svg></span>
+                    At least 6 characters
+                  </li>
+                </ul>
+              }
+            </div>
+
+            @if (isRegistering()) {
+              <div class="field">
+                <label class="label-text" for="login-confirm-password">Confirm password</label>
+                <div class="input-box has-action" [class.is-invalid]="errorField() === 'login-confirm-password'">
+                  <span class="input-icon" aria-hidden="true">
+                    <svg class="icon" viewBox="0 0 24 24">
+                      <rect x="4" y="10" width="16" height="11" rx="2" />
+                      <path d="M8 10V7a4 4 0 0 1 8 0v3" />
+                      <path d="M12 14v3" />
+                    </svg>
+                  </span>
+                  <input
+                    id="login-confirm-password"
+                    class="input-control"
+                    [type]="showConfirmPassword() ? 'text' : 'password'"
+                    name="confirmPassword"
+                    [(ngModel)]="confirmPassword"
+                    placeholder="Re-enter your password"
+                    autocomplete="new-password"
+                    [attr.aria-describedby]="confirmPassword ? 'login-confirm-hint' : null"
+                    [attr.aria-invalid]="errorField() === 'login-confirm-password'"
+                    (input)="clearError()"
+                  />
+                  <button
+                    type="button"
+                    class="pw-toggle"
+                    (click)="showConfirmPassword.set(!showConfirmPassword())"
+                    [attr.aria-label]="showConfirmPassword() ? 'Hide confirm password' : 'Show confirm password'"
+                    [attr.aria-pressed]="showConfirmPassword()"
+                    [attr.title]="showConfirmPassword() ? 'Hide password' : 'Show password'"
+                  >
+                    @if (showConfirmPassword()) {
+                      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="m3 3 18 18" />
+                        <path d="M10.6 5.1A10.9 10.9 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-3.3 4.2" />
+                        <path d="M6.6 6.6C3.7 8.4 2 12 2 12s3.6 7 10 7c1.6 0 3-.4 4.3-1" />
+                        <path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" />
+                      </svg>
+                    } @else {
+                      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" />
+                        <circle cx="12" cy="12" r="3" />
+                      </svg>
+                    }
+                  </button>
+                </div>
+                @if (confirmPassword) {
+                  <p class="match-hint" id="login-confirm-hint" [class.ok]="password === confirmPassword">
+                    <span class="rule-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12 5 5 9-10" /></svg></span>
+                    {{ password === confirmPassword ? 'Passwords match.' : 'Passwords do not match yet.' }}
+                  </p>
+                }
+              </div>
+            }
+
+            @if (error()) {
+              <div class="form-alert alert-error" role="alert">
+                <span class="alert-icon" aria-hidden="true">
+                  <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 8v5" /><path d="M12 16h.01" /></svg>
+                </span>
+                <span>{{ error() }}</span>
+              </div>
+            }
+
+            @if (notice()) {
+              <div class="form-alert alert-success" role="status">
+                <span class="alert-icon" aria-hidden="true">
+                  <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="m8 12 2.5 2.5L16 9" /></svg>
+                </span>
+                <span>{{ notice() }}</span>
+              </div>
+            }
+
+            <button type="submit" class="submit-btn" [disabled]="loading() || resetLoading()">
+              @if (loading()) {
+                <span class="spinner" aria-hidden="true"></span>
+                <span>{{ isRegistering() ? 'Creating account…' : 'Signing in…' }}</span>
+              } @else {
+                <span>{{ isRegistering() ? 'Create account' : 'Sign in' }}</span>
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /><path d="m13 6 6 6-6 6" /></svg>
+              }
+            </button>
+          </form>
+        }
+
+        <div class="card-foot">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 3 4 6v6c0 4.6 3.4 7.6 8 9 4.6-1.4 8-4.4 8-9V6z" />
+            <path d="m9 12 2 2 4-4" />
+          </svg>
+          <span>
+            @if (isRegistering()) {
+              New accounts use your USTP Gmail address. You can update your details later in <strong>Profile</strong>.
+            } @else {
+              Protected by USTP Villanueva verification. Need access? Contact your adviser or administrator.
+            }
+          </span>
+        </div>
+      </div>
+    </main>
+
+    <footer class="pane-foot">
+      <span>© 2026 SPMS · Student Project Management System</span>
+      <span class="pane-foot-dot" aria-hidden="true">·</span>
+      <span>Built for USTP Villanueva</span>
+    </footer>
+  </section>
+
+  <!-- ============================== SHOWCASE PANE ============================== -->
+  <aside class="showcase" aria-label="About the SPMS workspace">
+    <div class="showcase-panel">
+      <div class="showcase-decor" aria-hidden="true">
+        <span class="decor-grid"></span>
+        <span class="decor-orb orb-a"></span>
+        <span class="decor-orb orb-b"></span>
+        <span class="decor-ring ring-a"></span>
+      </div>
+
+      <div class="showcase-copy">
+        <span class="showcase-kicker"><i aria-hidden="true"></i> SPMS · Project register</span>
+        <h2>Good work,<br /><span>well documented.</span></h2>
+        <p>One shared workspace for student teams, project leaders, advisers, and administrators — from first proposal to final submission.</p>
+      </div>
+
+      <div class="showcase-preview" aria-hidden="true">
+        <div class="sp-card">
+          <div class="sp-chrome">
+            <span class="sp-dots"><i></i><i></i><i></i></span>
+            <span class="sp-url">spms · project overview</span>
+            <span class="sp-live"><i></i> Live</span>
+          </div>
+          <div class="sp-body">
+            <div class="sp-head">
+              <div class="sp-title">
+                <small>Capstone · BSIT 4A</small>
+                <strong>Smart Campus Attendance</strong>
+              </div>
+              <div class="sp-avatars">
+                <span class="sp-av blue">JM</span>
+                <span class="sp-av green">AL</span>
+                <span class="sp-av purple">RK</span>
+                <span class="sp-av more">+2</span>
+              </div>
+            </div>
+
+            <div class="sp-stats">
+              <div class="sp-stat blue">
+                <small>Progress</small>
+                <b>72%</b>
+                <span class="sp-bar"><i style="width: 72%"></i></span>
+              </div>
+              <div class="sp-stat green">
+                <small>Completed</small>
+                <b>18</b>
+                <span class="sp-bar"><i style="width: 64%"></i></span>
+              </div>
+              <div class="sp-stat amber">
+                <small>Due soon</small>
+                <b>3</b>
+                <span class="sp-bar"><i style="width: 38%"></i></span>
+              </div>
+            </div>
+
+            <div class="sp-panel">
+              <div class="sp-panel-head">
+                <span>Upcoming tasks</span>
+                <em>This week</em>
+              </div>
+              <div class="sp-task">
+                <span class="sp-check done"><svg viewBox="0 0 24 24"><path d="m5 12 5 5 9-10" /></svg></span>
+                <div class="sp-task-copy"><strong>System architecture draft</strong><small>Assigned to J. Mercado</small></div>
+                <span class="sp-pill green">Done</span>
+              </div>
+              <div class="sp-task">
+                <span class="sp-check"></span>
+                <div class="sp-task-copy"><strong>Chapter 2 — Review of Literature</strong><small>Due tomorrow · A. Lim</small></div>
+                <span class="sp-pill amber">In progress</span>
+              </div>
+              <div class="sp-task">
+                <span class="sp-check"></span>
+                <div class="sp-task-copy"><strong>UI prototype walkthrough</strong><small>Due Friday · R. Kim</small></div>
+                <span class="sp-pill blue">To do</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="sp-chip chip-sync">
+          <span class="sp-chip-icon green"><svg viewBox="0 0 24 24"><path d="m5 12 5 5 9-10" /></svg></span>
+          <div><strong>Work in sync</strong><small>One shared workspace</small></div>
+        </div>
+        <div class="sp-chip chip-review">
+          <span class="sp-chip-icon amber"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg></span>
+          <div><strong>4 pending reviews</strong><small>Adviser feedback ready</small></div>
+        </div>
+      </div>
+
+      <ul class="showcase-points">
+        <li>
+          <span class="point-icon blue" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="m3 17 6-6 4 4 8-8" /><path d="M15 7h6v6" /></svg>
+          </span>
+          <span class="point-copy"><strong>Live progress</strong><small>Tasks &amp; deadlines</small></span>
+        </li>
+        <li>
+          <span class="point-icon green" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M22 21v-2a4 4 0 0 0-3-3.9" /><path d="M16 3.1a4 4 0 0 1 0 7.8" /></svg>
+          </span>
+          <span class="point-copy"><strong>Fair workload</strong><small>Clear contribution</small></span>
+        </li>
+        <li>
+          <span class="point-icon purple" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 4.6 3.4 7.6 8 9 4.6-1.4 8-4.4 8-9V6z" /><path d="m9 12 2 2 4-4" /></svg>
+          </span>
+          <span class="point-copy"><strong>Adviser oversight</strong><small>Feedback in one place</small></span>
+        </li>
+      </ul>
+    </div>
+  </aside>
+</div>
