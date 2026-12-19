@@ -5,11 +5,12 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { AuthService } from '../../core/services/auth.service';
 import { DataService, MAX_SHARED_FILE_BYTES } from '../../core/services/data.service';
 import { FileItem } from '../../core/models/models';
+import { ModalDialogDirective } from '../../core/directives/modal-dialog.directive';
 
 @Component({
   selector: 'app-files',
   standalone: true,
-  imports: [CommonModule],
+  imports: [CommonModule, ModalDialogDirective],
   template: `
     <div class="page-head">
       <h1>File Management</h1>
@@ -52,7 +53,7 @@ import { FileItem } from '../../core/models/models';
               @if (canUpload()) {
                 <button type="button" [disabled]="isUploading() || file.size > maxSharedFileBytes" (click)="shareLocalFile(file)">Share with project</button>
               }
-              <button type="button" class="remove" [disabled]="isUploading()" (click)="removeLocal(file.id)">Remove local copy</button>
+              <button type="button" class="remove" [disabled]="isUploading()" (click)="removeLocal(file)">Remove local copy</button>
             </div>
           </div>
         }
@@ -70,7 +71,7 @@ import { FileItem } from '../../core/models/models';
         <div class="file-actions">
           <button type="button" (click)="download(file)">Download</button>
           @if (canRemove(file)) {
-            <button type="button" class="remove" (click)="remove(file.id)">Remove</button>
+            <button type="button" class="remove" (click)="remove(file)">Remove</button>
           }
         </div>
       </div>
@@ -78,6 +79,38 @@ import { FileItem } from '../../core/models/models';
         <div class="empty-state">No shared files are available for this project yet.</div>
       }
     </div>
+
+    @if (pendingRemoval(); as pending) {
+      <dialog appModal class="modal modal-sm confirm-modal remove-file-modal"
+        [modalDismissible]="!removing()" (dismissed)="cancelRemoval()"
+        role="dialog" aria-modal="true" aria-labelledby="remove-file-title">
+        <div class="modal-shell">
+          <header class="modal-head">
+            <div class="modal-heading">
+              <h2 id="remove-file-title">{{ pending.kind === 'local' ? 'Remove local copy' : 'Remove shared file' }}</h2>
+              <p class="modal-sub">{{ pending.file.name }}</p>
+            </div>
+            <button class="modal-close" type="button" (click)="cancelRemoval()" [disabled]="removing()" aria-label="Close remove file">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18 18 6M6 6l12 12" /></svg>
+            </button>
+          </header>
+          <div class="modal-body">
+            <p class="modal-warn">
+              {{ pending.kind === 'local'
+                ? 'This deletes the browser-only copy saved on this device. Shared project files are not affected.'
+                : 'This permanently deletes the shared file for every project member. This cannot be undone.' }}
+            </p>
+            @if (removalError()) { <div class="action-error" role="alert">{{ removalError() }}</div> }
+          </div>
+          <footer class="modal-actions">
+            <button type="button" class="btn-ghost cancel" (click)="cancelRemoval()" [disabled]="removing()">Cancel</button>
+            <button type="button" class="btn-danger danger" (click)="confirmRemoval()" [disabled]="removing()">
+              {{ removing() ? 'Removing…' : pending.kind === 'local' ? 'Remove local copy' : 'Remove file' }}
+            </button>
+          </footer>
+        </div>
+      </dialog>
+    }
   `,
   styles: [`
     .page-head { margin-bottom: 1.25rem; }
@@ -153,6 +186,9 @@ export class FilesComponent {
   readonly selectedProjectId = signal('');
   readonly isUploading = signal(false);
   readonly search = signal('');
+  readonly pendingRemoval = signal<{ kind: 'local' | 'shared'; file: FileItem } | null>(null);
+  readonly removing = signal(false);
+  readonly removalError = signal('');
 
   constructor() {
     this.route.queryParamMap.pipe(takeUntilDestroyed()).subscribe(params => {
@@ -354,16 +390,48 @@ export class FilesComponent {
     }
   }
 
-  async removeLocal(fileId: string): Promise<void> {
-    if (!window.confirm('Remove this browser-only file?')) return;
+  removeLocal(file: FileItem): void {
+    if (this.isUploading() || this.removing()) return;
+    this.removalError.set('');
+    this.pendingRemoval.set({ kind: 'local', file });
+  }
+
+  remove(file: FileItem): void {
+    if (this.removing()) return;
+    this.removalError.set('');
+    this.pendingRemoval.set({ kind: 'shared', file });
+  }
+
+  cancelRemoval(): void {
+    if (this.removing()) return;
+    this.pendingRemoval.set(null);
+    this.removalError.set('');
+  }
+
+  async confirmRemoval(): Promise<void> {
+    const pending = this.pendingRemoval();
+    if (!pending || this.removing()) return;
+    this.removing.set(true);
+    this.removalError.set('');
     try {
-      await this.data.removeLocalFile(fileId);
-      this.messageIsError.set(false);
-      this.message.set('Local file removed.');
+      if (pending.kind === 'local') {
+        await this.data.removeLocalFile(pending.file.id);
+        this.messageIsError.set(false);
+        this.message.set(`${pending.file.name} was removed from this browser.`);
+      } else {
+        await this.data.removeFile(pending.file.id);
+        this.messageIsError.set(false);
+        this.message.set(`${pending.file.name} was removed from the project.`);
+      }
+      this.removing.set(false);
+      this.pendingRemoval.set(null);
     } catch (error) {
-      console.error('Local file removal failed.', error);
-      this.messageIsError.set(true);
-      this.message.set('Could not remove this browser-only file.');
+      console.error(pending.kind === 'local' ? 'Local file removal failed.' : 'File removal failed.', error);
+      this.removalError.set(pending.kind === 'local'
+        ? 'Could not remove this browser-only file.'
+        : 'Could not remove this file. Check your project permissions.');
+    } finally {
+      this.removing.set(false);
     }
   }
 
@@ -376,19 +444,5 @@ export class FilesComponent {
     anchor.click();
     anchor.remove();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }
-
-  async remove(fileId: string): Promise<void> {
-    if (window.confirm('Remove this file?')) {
-      try {
-        await this.data.removeFile(fileId);
-        this.messageIsError.set(false);
-        this.message.set('File removed.');
-      } catch (error) {
-        console.error('File removal failed.', error);
-        this.messageIsError.set(true);
-        this.message.set('Could not remove this file. Check your project permissions.');
-      }
-    }
   }
 }

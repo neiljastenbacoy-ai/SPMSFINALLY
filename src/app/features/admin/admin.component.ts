@@ -6,6 +6,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { DataService, MIN_ADMIN_PROMOTION_REASON } from '../../core/services/data.service';
 import { AuthService } from '../../core/services/auth.service';
 import { ProgramCatalogService } from '../../core/services/program-catalog.service';
+import { ModalDialogDirective } from '../../core/directives/modal-dialog.directive';
 import { ProjectStatus, SystemSettings, TaskStatus, User, UserRole } from '../../core/models/models';
 
 type AdminSection = 'accounts' | 'programs' | 'settings' | 'audit' | 'reports';
@@ -14,7 +15,7 @@ type AccountGroup = 'students' | 'instructors' | 'administrators' | 'all';
 @Component({
   selector: 'app-admin',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, ModalDialogDirective],
   template: `
     <header class="page-head">
       <div>
@@ -78,7 +79,7 @@ type AccountGroup = 'students' | 'instructors' | 'administrators' | 'all';
                   </td>
                   <td class="muted">{{ user.email }}</td>
                   <td>
-                    <select class="role-select" [ngModel]="roleValue(user)"
+                    <select class="role-select" [ngModel]="roleValue(user)" [attr.data-role-user]="user.id"
                       [disabled]="savingUserId() === user.id || user.id === auth.user()?.id || user.approvalStatus === 'pending' || user.approvalStatus === 'rejected'"
                       (ngModelChange)="requestRole(user, $event)">
                       <option value="student">Student</option>
@@ -252,57 +253,80 @@ type AccountGroup = 'students' | 'instructors' | 'administrators' | 'all';
     }
 
     @if (accountModal()) {
-      <div class="modal-backdrop" (click)="closeAccountModal()">
-        <form class="modal" (click)="$event.stopPropagation()" (ngSubmit)="saveAccount()">
-          <h2>Edit account</h2>
-          <p class="modal-sub">Update profile details. Change the account role in the Role column.</p>
-          <label>Full name
-            <input [(ngModel)]="accountForm.name" name="accountName" autocomplete="name" required />
-          </label>
-          <p class="modal-sub">{{ accountForm.email }}</p>
-          @if (accountForm.role === 'student' || accountForm.role === 'project_leader') {
-            <label>Student ID
-              <input [(ngModel)]="accountForm.studentId" name="accountStudentId" />
+      <dialog appModal class="modal modal-sm account-modal" [modalDismissible]="!savingAccount()"
+        (dismissed)="closeAccountModal()" role="dialog" aria-modal="true" aria-labelledby="account-modal-title">
+        <form class="modal-shell" (ngSubmit)="saveAccount()">
+          <header class="modal-head">
+            <div class="modal-heading">
+              <h2 id="account-modal-title">Edit account</h2>
+              <p class="modal-sub">Update profile details. Change the account role in the Role column.</p>
+            </div>
+            <button class="modal-close" type="button" (click)="closeAccountModal()" [disabled]="savingAccount()" aria-label="Close edit account">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18 18 6M6 6l12 12" /></svg>
+            </button>
+          </header>
+          <div class="modal-body account-body">
+            <label>Full name
+              <input [(ngModel)]="accountForm.name" name="accountName" autocomplete="name" required autofocus [disabled]="savingAccount()" />
             </label>
-            <label>Program
-              <select [(ngModel)]="accountForm.program" name="accountProgram">
-                <option value="">Select a program</option>
-                @for (program of programCatalog.programs(); track program) {
-                  <option [value]="program">{{ program }}</option>
-                }
-              </select>
-            </label>
-          }
-          @if (confirmError()) { <div class="notice error" role="alert">{{ confirmError() }}</div> }
-          <div class="modal-actions">
-            <button type="button" class="cancel" (click)="closeAccountModal()">Cancel</button>
-            <button type="submit" class="danger" [disabled]="savingAccount()">{{ savingAccount() ? 'Saving…' : 'Save changes' }}</button>
+            <div class="modal-readonly">
+              <span>Email</span>
+              <strong>{{ accountForm.email }}</strong>
+            </div>
+            @if (accountForm.role === 'student' || accountForm.role === 'project_leader') {
+              <label>Student ID
+                <input [(ngModel)]="accountForm.studentId" name="accountStudentId" [disabled]="savingAccount()" />
+              </label>
+              <label>Program
+                <select [(ngModel)]="accountForm.program" name="accountProgram" [disabled]="savingAccount()">
+                  <option value="">Select a program</option>
+                  @for (program of programCatalog.programs(); track program) {
+                    <option [value]="program">{{ program }}</option>
+                  }
+                </select>
+              </label>
+            }
+            @if (confirmError()) { <div class="notice error" role="alert">{{ confirmError() }}</div> }
           </div>
+          <footer class="modal-actions">
+            <button type="button" class="btn-ghost cancel" (click)="closeAccountModal()" [disabled]="savingAccount()">Cancel</button>
+            <button type="submit" class="btn-primary save" [disabled]="savingAccount()">{{ savingAccount() ? 'Saving…' : 'Save changes' }}</button>
+          </footer>
         </form>
-      </div>
+      </dialog>
     }
 
     @if (pendingRole(); as pending) {
-      <div class="modal-backdrop" (click)="cancelAdminGrant()">
-        <div class="modal" (click)="$event.stopPropagation()" role="dialog" aria-modal="true" aria-labelledby="grant-title">
-          <h2 id="grant-title">Grant administrator access</h2>
-          <p class="modal-sub">{{ pending.user.name }} · {{ pending.user.email }}</p>
-          <p class="modal-warn">Administrators can change every role, disable any account, and read the full audit log. This is not reversible by anyone but another administrator.</p>
-          <label>Justification
-            <textarea [(ngModel)]="roleReason" rows="3" placeholder="Why does this person need administrator access?"></textarea>
-          </label>
-          <label>Type <code>{{ confirmWord }}</code> to confirm
-            <input [(ngModel)]="confirmPhrase" autocomplete="off" spellcheck="false" />
-          </label>
-          @if (confirmError()) { <div class="notice error" role="alert">{{ confirmError() }}</div> }
-          <div class="modal-actions">
-            <button type="button" class="cancel" (click)="cancelAdminGrant()">Cancel</button>
-            <button type="button" class="danger"
-              [disabled]="savingUserId() === pending.user.id"
-              (click)="confirmAdminGrant()">Grant access</button>
+      <dialog appModal class="modal grant-modal" [modalDismissible]="savingUserId() !== pending.user.id"
+        (dismissed)="cancelAdminGrant()" role="dialog" aria-modal="true" aria-labelledby="grant-title">
+        <form class="modal-shell" (ngSubmit)="confirmAdminGrant()">
+          <header class="modal-head">
+            <div class="modal-heading">
+              <h2 id="grant-title">Grant administrator access</h2>
+              <p class="modal-sub">{{ pending.user.name }} · {{ pending.user.email }}</p>
+            </div>
+            <button class="modal-close" type="button" (click)="cancelAdminGrant()" [disabled]="savingUserId() === pending.user.id" aria-label="Close grant administrator access">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18 18 6M6 6l12 12" /></svg>
+            </button>
+          </header>
+          <div class="modal-body grant-body">
+            <p class="modal-warn">Administrators can change every role, disable any account, and read the full audit log. This is not reversible by anyone but another administrator.</p>
+            <label>Justification
+              <textarea [(ngModel)]="roleReason" name="roleReason" rows="3" autofocus [disabled]="savingUserId() === pending.user.id" placeholder="Why does this person need administrator access?"></textarea>
+            </label>
+            <label>Type <code>{{ confirmWord }}</code> to confirm
+              <input [(ngModel)]="confirmPhrase" name="confirmPhrase" autocomplete="off" spellcheck="false" [disabled]="savingUserId() === pending.user.id" />
+            </label>
+            @if (confirmError()) { <div class="notice error" role="alert">{{ confirmError() }}</div> }
           </div>
-        </div>
-      </div>
+          <footer class="modal-actions">
+            <button type="button" class="btn-ghost cancel" [disabled]="savingUserId() === pending.user.id" (click)="cancelAdminGrant()">Cancel</button>
+            <button type="submit" class="btn-danger danger" [disabled]="savingUserId() === pending.user.id">
+              {{ savingUserId() === pending.user.id ? 'Granting…' : 'Grant access' }}
+            </button>
+          </footer>
+        </form>
+      </dialog>
     }
   `,
   styles: [`
@@ -391,18 +415,6 @@ type AccountGroup = 'students' | 'instructors' | 'administrators' | 'all';
     .audit-meta { align-items:flex-end; }
     .empty-state { display:grid; gap:.35rem; padding:2.5rem 1rem; text-align:center; color:var(--admin-muted); font-size:.82rem; }
     .empty-state strong { color:var(--admin-text); }
-    .modal-backdrop { position:fixed; inset:0; z-index:90; display:grid; place-items:center; padding:1rem; background:rgba(15,23,42,.5); }
-    .modal { width:min(480px,94vw); display:flex; flex-direction:column; gap:.85rem; padding:1.4rem; border:1px solid var(--admin-border); border-radius:12px; background:var(--admin-surface); box-shadow:0 24px 60px rgba(15,23,42,.28); }
-    .modal h2 { font-size:1.05rem; }
-    .modal-sub { margin:-.5rem 0 0; color:var(--admin-muted); font-size:.78rem; }
-    .modal-warn { margin:0; padding:.6rem .7rem; border-left:3px solid var(--ochre); border-radius:4px; background:var(--accent-soft); color:var(--ochre); font-size:.76rem; line-height:1.45; }
-    .modal label { display:grid; gap:.4rem; color:var(--admin-text); font-size:.78rem; font-weight:700; }
-    .modal code { padding:.1rem .3rem; border-radius:3px; background:var(--surface-soft,var(--surface-2)); font-size:.72rem; letter-spacing:.06em; }
-    .modal-actions { display:flex; justify-content:flex-end; gap:.5rem; margin-top:.25rem; }
-    .modal-actions button { border-radius:8px; padding:.55rem .85rem; font:inherit; font-size:.78rem; font-weight:700; cursor:pointer; }
-    .modal-actions .cancel { border:1px solid var(--admin-border); background:transparent; color:var(--admin-text); }
-    .modal-actions .danger { border:0; background:var(--danger-soft); color:var(--danger); }
-    .modal-actions .danger:disabled { opacity:.55; cursor:not-allowed; }
     @media(max-width:720px) {
       .section-head { align-items:stretch; flex-direction:column; }
       .filters { flex-direction:column; }
@@ -428,7 +440,9 @@ export class AdminComponent {
   readonly savingPrograms = signal(false);
   readonly pendingRole = signal<{ user: User; role: UserRole } | null>(null);
   readonly confirmError = signal('');
-  readonly roleReset = signal(0);
+  /** Unconfirmed select values, keyed by user id, so the UI can show a chosen
+   *  role before it is saved and snap back cleanly when a change is cancelled. */
+  private readonly roleDraft = signal<Partial<Record<string, UserRole>>>({});
   readonly memberFilter = signal('');
   readonly accountModal = signal(false);
   readonly editingUserId = signal<string | null>(null);
@@ -450,6 +464,23 @@ export class AdminComponent {
 
   constructor() {
     effect(() => Object.assign(this.settingsForm, this.data.systemSettings()));
+    // Once the stored role catches up with a pending choice, drop the draft.
+    effect(() => {
+      const team = this.team();
+      const draft = this.roleDraft();
+      const ids = Object.keys(draft) as string[];
+      if (!ids.length) return;
+      const settled = ids.filter(id => {
+        const stored = team.find(user => user.id === id)?.role;
+        return !stored || stored === draft[id];
+      });
+      if (!settled.length) return;
+      this.roleDraft.update(current => {
+        const next = { ...current };
+        for (const id of settled) delete next[id];
+        return next;
+      });
+    });
     this.route.queryParamMap.pipe(takeUntilDestroyed()).subscribe(params => {
       this.memberFilter.set(params.get('memberId') ?? '');
       this.search = params.get('q') ?? '';
@@ -537,6 +568,7 @@ export class AdminComponent {
   }
 
   async updateRole(userId: string, role: UserRole, reason?: string): Promise<boolean> {
+    this.setRoleDraft(userId, role);
     this.savingUserId.set(userId);
     this.clearMessage();
     try {
@@ -547,9 +579,9 @@ export class AdminComponent {
           ? `${name} is now an administrator. The justification is recorded in the audit log.`
           : 'User role updated and recorded in the audit log.'
       );
-      this.roleReset.update(value => value + 1);
       return true;
     } catch (error) {
+      this.setRoleDraft(userId, null);
       console.error('User role update failed.', error);
       this.showError(this.errorMessage(error));
       return false;
@@ -558,17 +590,25 @@ export class AdminComponent {
     }
   }
 
-  /** Keeps the select bound to the stored role until a change is confirmed. */
+  /** Shows the stored role unless the select has an unconfirmed draft. */
   roleValue(user: User): UserRole {
-    this.roleReset();
-    return user.role;
+    return this.roleDraft()[user.id] ?? user.role;
+  }
+
+  private setRoleDraft(userId: string, role: UserRole | null): void {
+    this.roleDraft.update(draft => {
+      const next = { ...draft };
+      if (role) next[userId] = role;
+      else delete next[userId];
+      return next;
+    });
   }
 
   requestRole(user: User, role: UserRole): void {
     if (role === user.role) return;
     this.clearMessage();
+    this.setRoleDraft(user.id, role);
     if (role === 'admin') {
-      this.roleReset.update(value => value + 1);
       this.roleReason = '';
       this.confirmPhrase = '';
       this.confirmError.set('');
@@ -579,16 +619,18 @@ export class AdminComponent {
   }
 
   cancelAdminGrant(): void {
+    const pending = this.pendingRole();
+    if (pending && this.savingUserId() === pending.user.id) return;
+    if (pending) this.setRoleDraft(pending.user.id, null);
     this.pendingRole.set(null);
     this.roleReason = '';
     this.confirmPhrase = '';
     this.confirmError.set('');
-    this.roleReset.update(value => value + 1);
   }
 
   async confirmAdminGrant(): Promise<void> {
     const pending = this.pendingRole();
-    if (!pending) return;
+    if (!pending || this.savingUserId() === pending.user.id) return;
 
     const reason = this.roleReason.trim();
     if (reason.length < MIN_ADMIN_PROMOTION_REASON) {
@@ -609,7 +651,7 @@ export class AdminComponent {
       this.roleReason = '';
       this.confirmPhrase = '';
     } else {
-      this.roleReset.update(value => value + 1);
+      this.setRoleDraft(pending.user.id, null);
     }
   }
 
@@ -737,12 +779,14 @@ export class AdminComponent {
   }
 
   closeAccountModal(): void {
+    if (this.savingAccount()) return;
     this.accountModal.set(false);
     this.editingUserId.set(null);
     this.confirmError.set('');
   }
 
   async saveAccount(): Promise<void> {
+    if (this.savingAccount()) return;
     this.confirmError.set('');
     this.savingAccount.set(true);
     try {
@@ -759,6 +803,7 @@ export class AdminComponent {
       });
       this.message.set('Account profile updated and recorded in the audit log.');
       this.messageIsError.set(false);
+      this.savingAccount.set(false);
       this.closeAccountModal();
     } catch (error) {
       console.error('Account save failed.', error);

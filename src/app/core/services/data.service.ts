@@ -16,7 +16,7 @@ import {
   type WriteBatch,
   type DocumentData,
   type QueryDocumentSnapshot,
-  type Unsubscribe
+  type Unsubscribe,
 } from 'firebase/firestore';
 import {
   Activity,
@@ -31,7 +31,7 @@ import {
   Task,
   TaskSubmissionStatus,
   TaskComment,
-  User
+  User,
 } from '../models/models';
 import { AuthService, isAllowedEmail } from './auth.service';
 import { LocalFileStoreService } from './local-file-store.service';
@@ -42,7 +42,9 @@ const PROJECT_QUERY_LIMIT = 30;
 const FIRESTORE_BATCH_LIMIT = 450;
 export const MAX_SHARED_FILE_BYTES = 5 * 1024 * 1024;
 const FILE_CONTENT_CHUNK_BYTES = 512 * 1024;
-const MAX_FILE_CONTENT_CHUNKS = Math.ceil(MAX_SHARED_FILE_BYTES / FILE_CONTENT_CHUNK_BYTES);
+const MAX_FILE_CONTENT_CHUNKS = Math.ceil(
+  MAX_SHARED_FILE_BYTES / FILE_CONTENT_CHUNK_BYTES,
+);
 /** Written justification required before an account can be promoted to administrator. */
 export const MIN_ADMIN_PROMOTION_REASON = 10;
 export const MAX_TASK_COMMENT_LENGTH = 2000;
@@ -51,7 +53,7 @@ const DEFAULT_SYSTEM_SETTINGS: SystemSettings = {
   academicYear: '',
   semester: '',
   registrationOpen: true,
-  programs: [...PROGRAMS]
+  programs: [...PROGRAMS],
 };
 
 @Injectable({ providedIn: 'root' })
@@ -65,7 +67,9 @@ export class DataService {
   private readonly _files = signal<FileItem[]>([]);
   private readonly _localFiles = signal<FileItem[]>([]);
   private readonly _auditLogs = signal<AuditRecord[]>([]);
-  private readonly _systemSettings = signal<SystemSettings>(DEFAULT_SYSTEM_SETTINGS);
+  private readonly _systemSettings = signal<SystemSettings>(
+    DEFAULT_SYSTEM_SETTINGS,
+  );
   private readonly _taskComments = signal<TaskComment[]>([]);
   private readonly _notifications = signal<AppNotification[]>([]);
 
@@ -83,53 +87,68 @@ export class DataService {
   readonly notifications = this._notifications.asReadonly();
 
   readonly unreadNotificationCount = computed(
-    () => this._notifications().filter(notification => !notification.read).length
+    () =>
+      this._notifications().filter((notification) => !notification.read).length,
   );
 
   readonly visibleTeamMembers = computed(() => {
     const user = this.auth.user();
-    const team = this._team().filter(member => member.role !== 'adviser' && member.role !== 'admin');
+    const team = this._team().filter(
+      (member) => member.role !== 'adviser' && member.role !== 'admin',
+    );
     if (!user) return [];
     if (user.role === 'admin') return team;
-    if (user.role === 'student') return team.filter(member => member.id === user.id);
-    const memberIds = new Set(this._projects().flatMap(project => [
-      ...project.memberIds,
-      project.leaderId
-    ]));
-    return team.filter(member => memberIds.has(member.id));
+    if (user.role === 'student')
+      return team.filter((member) => member.id === user.id);
+    const memberIds = new Set(
+      this._projects().flatMap((project) => [
+        ...project.memberIds,
+        project.leaderId,
+      ]),
+    );
+    return team.filter((member) => memberIds.has(member.id));
   });
 
   readonly stats = computed(() => {
     const user = this.auth.user();
-    const participants = new Set(this._projects().flatMap(project => [
-      ...project.memberIds,
-      project.leaderId
-    ]));
-    const tasks = user?.role === 'student'
-      ? this._tasks().filter(task => task.assigneeId === user.id)
-      : this._tasks();
+    const participants = new Set(
+      this._projects().flatMap((project) => [
+        ...project.memberIds,
+        project.leaderId,
+      ]),
+    );
+    const tasks =
+      user?.role === 'student'
+        ? this._tasks().filter((task) => task.assigneeId === user.id)
+        : this._tasks();
     return {
       totalProjects: this._projects().length,
-      completedTasks: tasks.filter(task => task.status === 'completed').length,
-      pendingTasks: tasks.filter(task => task.status !== 'completed').length,
-      teamMembers: user?.role === 'admin' ? this._team().length : participants.size,
-      overdueTasks: tasks.filter(task =>
-        task.status !== 'completed' && task.dueDate < new Date().toISOString().slice(0, 10)
-      ).length
+      completedTasks: tasks.filter((task) => task.status === 'completed')
+        .length,
+      pendingTasks: tasks.filter((task) => task.status !== 'completed').length,
+      teamMembers:
+        user?.role === 'admin' ? this._team().length : participants.size,
+      overdueTasks: tasks.filter(
+        (task) =>
+          task.status !== 'completed' &&
+          task.dueDate < new Date().toISOString().slice(0, 10),
+      ).length,
     };
   });
 
   readonly workload = computed(() => {
     const tasks = this._tasks();
-    const activeTasks = tasks.filter(task => task.status !== 'completed');
+    const activeTasks = tasks.filter((task) => task.status !== 'completed');
     const team = this.visibleTeamMembers();
     const total = activeTasks.length;
-    return team.map(member => {
-      const assigned = activeTasks.filter(task => task.assigneeId === member.id).length;
+    return team.map((member) => {
+      const assigned = activeTasks.filter(
+        (task) => task.assigneeId === member.id,
+      ).length;
       return {
         user: member,
         load: total ? Math.round((assigned / total) * 100) : 0,
-        assigned
+        assigned,
       };
     });
   });
@@ -138,31 +157,34 @@ export class DataService {
     const currentUser = this.auth.user();
     const projects = this._projects();
     const isAdmin = currentUser?.role === 'admin';
-    const participantIds = new Set(projects.flatMap(project => [
-      ...project.memberIds,
-      project.leaderId
-    ]));
-    const participants = this.visibleTeamMembers().filter(member => {
+    const participantIds = new Set(
+      projects.flatMap((project) => [...project.memberIds, project.leaderId]),
+    );
+    const participants = this.visibleTeamMembers().filter((member) => {
       if (isAdmin) return true;
       if (currentUser?.role === 'student') return member.id === currentUser.id;
       return participantIds.has(member.id);
     });
-    return participants.map(user => ({
+    return participants.map((user) => ({
       user,
-      assignedTasks: this._tasks().filter(task => task.assigneeId === user.id).length,
-      completedTasks: this._tasks().filter(task =>
-        task.assigneeId === user.id && task.status === 'completed'
+      assignedTasks: this._tasks().filter((task) => task.assigneeId === user.id)
+        .length,
+      completedTasks: this._tasks().filter(
+        (task) => task.assigneeId === user.id && task.status === 'completed',
       ).length,
-      filesUploaded: this._files().filter(file => file.uploadedBy === user.id).length,
-      recordedActivities: this._activities().filter(activity => activity.userId === user.id).length
+      filesUploaded: this._files().filter((file) => file.uploadedBy === user.id)
+        .length,
+      recordedActivities: this._activities().filter(
+        (activity) => activity.userId === user.id,
+      ).length,
     }));
   });
 
   constructor(
     private readonly auth: AuthService,
-    private readonly localFileStore: LocalFileStoreService
+    private readonly localFileStore: LocalFileStoreService,
   ) {
-    effect(onCleanup => {
+    effect((onCleanup) => {
       const currentUser = this.auth.user();
       this.clearData();
       if (!currentUser) return;
@@ -174,108 +196,178 @@ export class DataService {
       let stopRelatedListeners: Unsubscribe[] = [];
       const directoryUnsubscribe = onSnapshot(
         collection(firestore, 'teamDirectory'),
-        snapshot => this._team.set(this.mapDocuments<User>(snapshot.docs)),
-        error => console.error('Unable to load the team directory from Firestore.', error)
+        (snapshot) => this._team.set(this.mapDocuments<User>(snapshot.docs)),
+        (error) =>
+          console.error(
+            'Unable to load the team directory from Firestore.',
+            error,
+          ),
       );
       const settingsUnsubscribe = onSnapshot(
         doc(firestore, 'systemSettings', 'general'),
-        snapshot => this._systemSettings.set({
-          ...DEFAULT_SYSTEM_SETTINGS,
-          ...(snapshot.exists() ? snapshot.data() as Partial<SystemSettings> : {})
-        }),
-        error => console.error('Unable to load system settings from Firestore.', error)
+        (snapshot) =>
+          this._systemSettings.set({
+            ...DEFAULT_SYSTEM_SETTINGS,
+            ...(snapshot.exists()
+              ? (snapshot.data() as Partial<SystemSettings>)
+              : {}),
+          }),
+        (error) =>
+          console.error(
+            'Unable to load system settings from Firestore.',
+            error,
+          ),
       );
-      const auditUnsubscribe = currentUser.role === 'admin'
-        ? onSnapshot(
-            query(collection(firestore, 'auditLogs'), orderBy('createdAt', 'desc'), limit(50)),
-            snapshot => this._auditLogs.set(this.mapDocuments<AuditRecord>(snapshot.docs)),
-            error => console.error('Unable to load administrative audit records.', error)
-          )
-        : null;
+      const auditUnsubscribe =
+        currentUser.role === 'admin'
+          ? onSnapshot(
+              query(
+                collection(firestore, 'auditLogs'),
+                orderBy('createdAt', 'desc'),
+                limit(50),
+              ),
+              (snapshot) =>
+                this._auditLogs.set(
+                  this.mapDocuments<AuditRecord>(snapshot.docs),
+                ),
+              (error) =>
+                console.error(
+                  'Unable to load administrative audit records.',
+                  error,
+                ),
+            )
+          : null;
       const notificationsUnsubscribe = onSnapshot(
         query(
           collection(firestore, 'notifications'),
           where('userId', '==', currentUser.id),
-          limit(50)
+          limit(50),
         ),
-        snapshot => this._notifications.set(
-          this.mapDocuments<AppNotification>(snapshot.docs)
-            .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-        ),
-        error => console.error('Unable to load account notifications.', error)
+        (snapshot) =>
+          this._notifications.set(
+            this.mapDocuments<AppNotification>(snapshot.docs).sort((a, b) =>
+              b.createdAt.localeCompare(a.createdAt),
+            ),
+          ),
+        (error) =>
+          console.error('Unable to load account notifications.', error),
       );
 
       const projectsCollection = collection(firestore, 'projects');
-      const projectsQuery = currentUser.role === 'admin'
-        ? query(projectsCollection)
-        : currentUser.role === 'adviser'
-          ? query(projectsCollection, where('adviserId', '==', currentUser.id))
-          : currentUser.role === 'project_leader'
-            ? query(projectsCollection, where('leaderId', '==', currentUser.id))
-            : query(projectsCollection, where('memberIds', 'array-contains', currentUser.id));
+      const projectsQuery =
+        currentUser.role === 'admin'
+          ? query(projectsCollection)
+          : currentUser.role === 'adviser'
+            ? query(
+                projectsCollection,
+                where('adviserId', '==', currentUser.id),
+              )
+            : currentUser.role === 'project_leader'
+              ? query(
+                  projectsCollection,
+                  where('leaderId', '==', currentUser.id),
+                )
+              : query(
+                  projectsCollection,
+                  where('memberIds', 'array-contains', currentUser.id),
+                );
 
       const projectUnsubscribe = onSnapshot(
         projectsQuery,
-        snapshot => {
+        // Metadata events are needed so the related listeners below are
+        // attached only after a project write is acknowledged by the server.
+        // Related collections authorise reads by looking up the project
+        // document; attaching while the create is still pending would race
+        // the rules lookup, fail with permission-denied, and permanently end
+        // those listeners.
+        { includeMetadataChanges: true },
+        (snapshot) => {
           this._projectsError.set('');
           const projects = this.mapDocuments<Project>(snapshot.docs);
           this._projects.set(projects);
           this.rebuildDeadlines();
 
-          const ids = projects.map(project => project.id);
+          if (snapshot.metadata.hasPendingWrites) return;
+
+          const ids = projects.map((project) => project.id);
           const nextKey = ids.join('|');
           if (nextKey === relatedProjectIds) return;
           relatedProjectIds = nextKey;
-          stopRelatedListeners.forEach(unsubscribe => unsubscribe());
+          stopRelatedListeners.forEach((unsubscribe) => unsubscribe());
           stopRelatedListeners = [];
 
           this.listenTasks(currentUser, ids, stopRelatedListeners);
-          this.listenProjectCollection<Activity>('activities', ids, stopRelatedListeners, rows => {
-            this._activities.set(rows);
-          });
-          this.listenProjectCollection<FileItem>('files', ids, stopRelatedListeners, rows => {
-            this._files.set(rows);
-          });
-          this.listenProjectCollection<TaskComment>('taskComments', ids, stopRelatedListeners, rows => {
-            this._taskComments.set(
-              rows.slice().sort((a, b) => a.createdAt.localeCompare(b.createdAt))
-            );
-          });
+          this.listenProjectCollection<Activity>(
+            'activities',
+            ids,
+            stopRelatedListeners,
+            (rows) => {
+              this._activities.set(rows);
+            },
+          );
+          this.listenProjectCollection<FileItem>(
+            'files',
+            ids,
+            stopRelatedListeners,
+            (rows) => {
+              this._files.set(rows);
+            },
+          );
+          this.listenProjectCollection<TaskComment>(
+            'taskComments',
+            ids,
+            stopRelatedListeners,
+            (rows) => {
+              this._taskComments.set(
+                rows
+                  .slice()
+                  .sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
+              );
+            },
+          );
           const requestId = ++localFilesRequest;
           void this.loadLocalFiles(
             currentUser.id,
             ids,
-            () => disposed || requestId !== localFilesRequest
+            () => disposed || requestId !== localFilesRequest,
           );
         },
-        error => {
+        (error) => {
           console.error('Unable to load projects from Firestore.', error);
           if (!disposed) {
             this._projectsError.set(
-              'Projects could not be loaded from Firestore. Check your connection and Firestore access rules, then reload.'
+              'Projects could not be loaded from Firestore. Check your connection and Firestore access rules, then reload.',
             );
           }
-        }
+        },
       );
 
-      relatedUnsubscribers.push(projectUnsubscribe, directoryUnsubscribe, settingsUnsubscribe, notificationsUnsubscribe);
+      relatedUnsubscribers.push(
+        projectUnsubscribe,
+        directoryUnsubscribe,
+        settingsUnsubscribe,
+        notificationsUnsubscribe,
+      );
       if (auditUnsubscribe) relatedUnsubscribers.push(auditUnsubscribe);
       onCleanup(() => {
         disposed = true;
-        relatedUnsubscribers.forEach(unsubscribe => unsubscribe());
-        stopRelatedListeners.forEach(unsubscribe => unsubscribe());
+        relatedUnsubscribers.forEach((unsubscribe) => unsubscribe());
+        stopRelatedListeners.forEach((unsubscribe) => unsubscribe());
       });
     });
   }
 
   getProjectsByUser(userId: string): Project[] {
-    return this._projects().filter(project =>
-      project.memberIds.includes(userId) || project.leaderId === userId || project.adviserId === userId
+    return this._projects().filter(
+      (project) =>
+        project.memberIds.includes(userId) ||
+        project.leaderId === userId ||
+        project.adviserId === userId,
     );
   }
 
   getTasksByUser(userId: string): Task[] {
-    return this._tasks().filter(task => task.assigneeId === userId);
+    return this._tasks().filter((task) => task.assigneeId === userId);
   }
 
   async addProject(project: Omit<Project, 'id' | 'createdAt'>): Promise<void> {
@@ -288,70 +380,95 @@ export class DataService {
     }
     const createdAt = new Date().toISOString().slice(0, 10);
     const batch = writeBatch(firestore);
-    batch.set(doc(collection(firestore, 'projects')), { ...project, createdAt });
-    batch.set(doc(collection(firestore, 'auditLogs')), this.auditEntry(
-      actor,
-      'project.created',
-      undefined,
-      project.title,
-      `Created project “${project.title}”.`
-    ));
+    batch.set(doc(collection(firestore, 'projects')), {
+      ...project,
+      createdAt,
+    });
+    batch.set(
+      doc(collection(firestore, 'auditLogs')),
+      this.auditEntry(
+        actor,
+        'project.created',
+        undefined,
+        project.title,
+        `Created project “${project.title}”.`,
+      ),
+    );
     await batch.commit();
   }
 
-  async updateTaskStatus(taskId: string, status: Task['status']): Promise<void> {
-    const task = this._tasks().find(item => item.id === taskId);
+  async updateTaskStatus(
+    taskId: string,
+    status: Task['status'],
+  ): Promise<void> {
+    const task = this._tasks().find((item) => item.id === taskId);
     if (!task) throw new Error('Task is no longer available.');
     const user = this.requireUser();
     if (user.role === 'student' && status === 'completed') {
-      throw new Error('Submit the task to your assigned adviser for review instead of completing it directly.');
+      throw new Error(
+        'Submit the task to your assigned adviser for review instead of completing it directly.',
+      );
     }
-    const project = this._projects().find(item => item.id === task.projectId);
+    const project = this._projects().find((item) => item.id === task.projectId);
     if (task.assigneeId !== user.id && project?.leaderId !== user.id) {
-      throw new Error('Only the assignee or project leader can change task status.');
+      throw new Error(
+        'Only the assignee or project leader can change task status.',
+      );
     }
     const batch = writeBatch(firestore);
     batch.update(doc(firestore, 'tasks', taskId), {
       status,
-      completedAt: status === 'completed' ? new Date().toISOString() : ''
+      completedAt: status === 'completed' ? new Date().toISOString() : '',
     });
     batch.set(doc(collection(firestore, 'activities')), {
       projectId: task.projectId,
       userId: user.id,
       type: 'status_update',
       message: `Updated task status: ${task.title}`,
-      createdAt: new Date().toISOString()
+      createdAt: new Date().toISOString(),
     });
-    batch.set(doc(collection(firestore, 'auditLogs')), this.auditEntry(
-      user,
-      'task.status_updated',
-      taskId,
-      task.title,
-      `Changed task “${task.title}” to ${status.replace('_', ' ')}.`
-    ));
+    batch.set(
+      doc(collection(firestore, 'auditLogs')),
+      this.auditEntry(
+        user,
+        'task.status_updated',
+        taskId,
+        task.title,
+        `Changed task “${task.title}” to ${status.replace('_', ' ')}.`,
+      ),
+    );
     await batch.commit();
   }
 
   async submitTaskForReview(taskId: string, file: File): Promise<void> {
     const actor = this.requireUser();
-    const task = this._tasks().find(item => item.id === taskId);
+    const task = this._tasks().find((item) => item.id === taskId);
     if (!task) throw new Error('Task is no longer available.');
     if (actor.role !== 'student' || task.assigneeId !== actor.id) {
-      throw new Error('Only the student assigned to this task can submit it for review.');
+      throw new Error(
+        'Only the student assigned to this task can submit it for review.',
+      );
     }
     if (task.status !== 'in_progress') {
       throw new Error('Start the task before submitting it for review.');
     }
-    if (task.submissionStatus === 'pending' || task.submissionStatus === 'approved') {
-      throw new Error('This task already has a pending or approved submission.');
+    if (
+      task.submissionStatus === 'pending' ||
+      task.submissionStatus === 'approved'
+    ) {
+      throw new Error(
+        'This task already has a pending or approved submission.',
+      );
     }
     if (file.size > MAX_SHARED_FILE_BYTES) {
       throw new Error('Submissions must be 5 MB or smaller.');
     }
 
-    const project = this._projects().find(item => item.id === task.projectId);
+    const project = this._projects().find((item) => item.id === task.projectId);
     if (!project?.adviserId) {
-      throw new Error('Assign an adviser to this project before submitting work for review.');
+      throw new Error(
+        'Assign an adviser to this project before submitting work for review.',
+      );
     }
 
     const now = new Date().toISOString();
@@ -362,7 +479,7 @@ export class DataService {
       uploadedBy: actor.id,
       size: file.size,
       uploadedAt: now,
-      type: file.type || 'application/octet-stream'
+      type: file.type || 'application/octet-stream',
     };
     const batch = writeBatch(firestore);
     batch.set(doc(firestore, 'files', fileItem.id), fileItem);
@@ -373,14 +490,14 @@ export class DataService {
       submittedAt: now,
       reviewedAt: '',
       reviewedBy: '',
-      reviewComment: ''
+      reviewComment: '',
     });
     batch.set(doc(collection(firestore, 'activities')), {
       projectId: task.projectId,
       userId: actor.id,
       type: 'task_submitted',
       message: `${actor.name} submitted ${task.title} for adviser review`,
-      createdAt: now
+      createdAt: now,
     });
     batch.set(doc(collection(firestore, 'notifications')), {
       userId: project.adviserId,
@@ -390,7 +507,7 @@ export class DataService {
       projectId: task.projectId,
       taskId: task.id,
       createdAt: now,
-      read: false
+      read: false,
     });
     await batch.commit();
   }
@@ -398,28 +515,35 @@ export class DataService {
   async reviewTaskSubmission(
     taskId: string,
     decision: Exclude<TaskSubmissionStatus, 'pending'>,
-    comment: string
+    comment: string,
   ): Promise<void> {
     const actor = this.requireUser();
-    const task = this._tasks().find(item => item.id === taskId);
+    const task = this._tasks().find((item) => item.id === taskId);
     if (!task) throw new Error('Task is no longer available.');
-    const project = this._projects().find(item => item.id === task.projectId);
+    const project = this._projects().find((item) => item.id === task.projectId);
     if (actor.role !== 'adviser' || project?.adviserId !== actor.id) {
-      throw new Error('Only this project’s assigned adviser can review the submission.');
+      throw new Error(
+        'Only this project’s assigned adviser can review the submission.',
+      );
     }
     if (task.submissionStatus !== 'pending') {
       throw new Error('This submission has already been reviewed.');
     }
     const reviewComment = comment.trim();
     if (reviewComment.length > MAX_TASK_COMMENT_LENGTH) {
-      throw new Error(`Review comments must be ${MAX_TASK_COMMENT_LENGTH} characters or fewer.`);
+      throw new Error(
+        `Review comments must be ${MAX_TASK_COMMENT_LENGTH} characters or fewer.`,
+      );
     }
     if (decision !== 'approved' && !reviewComment) {
-      throw new Error('Add a comment when requesting a revision or rejecting a submission.');
+      throw new Error(
+        'Add a comment when requesting a revision or rejecting a submission.',
+      );
     }
 
     const reviewedAt = new Date().toISOString();
-    const nextTaskStatus: Task['status'] = decision === 'approved' ? 'completed' : 'in_progress';
+    const nextTaskStatus: Task['status'] =
+      decision === 'approved' ? 'completed' : 'in_progress';
     const batch = writeBatch(firestore);
     batch.update(doc(firestore, 'tasks', task.id), {
       status: nextTaskStatus,
@@ -427,24 +551,25 @@ export class DataService {
       submissionStatus: decision,
       reviewedAt,
       reviewedBy: actor.id,
-      reviewComment
+      reviewComment,
     });
     batch.set(doc(collection(firestore, 'activities')), {
       projectId: task.projectId,
       userId: actor.id,
       type: 'task_reviewed',
       message: `${actor.name} ${decision.replace('_', ' ')} ${task.title}`,
-      createdAt: reviewedAt
+      createdAt: reviewedAt,
     });
     batch.set(doc(collection(firestore, 'notifications')), {
       userId: task.assigneeId,
       kind: 'task_reviewed',
       title: `Task ${decision.replace('_', ' ')}`,
-      body: reviewComment || `Your submission for “${task.title}” was approved.`,
+      body:
+        reviewComment || `Your submission for “${task.title}” was approved.`,
       projectId: task.projectId,
       taskId: task.id,
       createdAt: reviewedAt,
-      read: false
+      read: false,
     });
     await batch.commit();
   }
@@ -455,20 +580,25 @@ export class DataService {
    */
   async updateTaskDetails(
     taskId: string,
-    changes: Pick<Task, 'priority' | 'dueDate'> & { dueTime?: string }
+    changes: Pick<Task, 'priority' | 'dueDate'> & { dueTime?: string },
   ): Promise<void> {
     const actor = this.requireUser();
-    const task = this._tasks().find(item => item.id === taskId);
+    const task = this._tasks().find((item) => item.id === taskId);
     if (!task) throw new Error('Task is no longer available.');
 
-    const project = this._projects().find(item => item.id === task.projectId);
+    const project = this._projects().find((item) => item.id === task.projectId);
     const canAdjust =
-      project?.leaderId === actor.id
-      || task.assigneeId === actor.id;
-    if (!canAdjust) throw new Error('You can only adjust tasks assigned to you.');
+      project?.leaderId === actor.id || task.assigneeId === actor.id;
+    if (!canAdjust)
+      throw new Error('You can only adjust tasks assigned to you.');
 
-    if (!DAY_KEY.test(changes.dueDate)) throw new Error('Choose a valid due date.');
-    if (changes.dueTime !== undefined && changes.dueTime !== '' && !isValidTime(changes.dueTime)) {
+    if (!DAY_KEY.test(changes.dueDate))
+      throw new Error('Choose a valid due date.');
+    if (
+      changes.dueTime !== undefined &&
+      changes.dueTime !== '' &&
+      !isValidTime(changes.dueTime)
+    ) {
       throw new Error('Choose a valid due time.');
     }
     const priority: Task['priority'] = changes.priority;
@@ -490,15 +620,18 @@ export class DataService {
       userId: actor.id,
       type: 'status_update',
       message: `Adjusted “${task.title}”: ${priority} priority, due ${dueLabel}`,
-      createdAt: new Date().toISOString()
+      createdAt: new Date().toISOString(),
     });
-    batch.set(doc(collection(firestore, 'auditLogs')), this.auditEntry(
-      actor,
-      'task.details_updated',
-      taskId,
-      task.title,
-      `Set “${task.title}” to ${priority} priority with a due date of ${dueLabel}.`
-    ));
+    batch.set(
+      doc(collection(firestore, 'auditLogs')),
+      this.auditEntry(
+        actor,
+        'task.details_updated',
+        taskId,
+        task.title,
+        `Set “${task.title}” to ${priority} priority with a due date of ${dueLabel}.`,
+      ),
+    );
     await batch.commit();
   }
 
@@ -508,18 +641,22 @@ export class DataService {
     const text = body.trim();
     if (!text) throw new Error('Write a comment before submitting.');
     if (text.length > MAX_TASK_COMMENT_LENGTH) {
-      throw new Error(`Comments must be ${MAX_TASK_COMMENT_LENGTH} characters or fewer.`);
+      throw new Error(
+        `Comments must be ${MAX_TASK_COMMENT_LENGTH} characters or fewer.`,
+      );
     }
 
-    const task = this._tasks().find(item => item.id === taskId);
+    const task = this._tasks().find((item) => item.id === taskId);
     if (!task) throw new Error('Task is no longer available.');
-    const project = this._projects().find(item => item.id === task.projectId);
+    const project = this._projects().find((item) => item.id === task.projectId);
     if (!project) throw new Error('You do not have access to this project.');
 
     const canReview =
-      project.leaderId === actor.id
-      || project.adviserId === actor.id;
-    if (!canReview) throw new Error('Only advisers and project leaders can comment on tasks.');
+      project.leaderId === actor.id || project.adviserId === actor.id;
+    if (!canReview)
+      throw new Error(
+        'Only advisers and project leaders can comment on tasks.',
+      );
 
     if (task.dueDate < new Date().toISOString().slice(0, 10)) {
       throw new Error('Review is closed: this task is past its due date.');
@@ -533,7 +670,7 @@ export class DataService {
       authorName: actor.name,
       authorRole: actor.role,
       body: text,
-      createdAt: new Date().toISOString()
+      createdAt: new Date().toISOString(),
     };
 
     const batch = writeBatch(firestore);
@@ -543,44 +680,58 @@ export class DataService {
       userId: actor.id,
       type: 'comment',
       message: `${actor.name} commented on ${task.title}`,
-      createdAt: comment.createdAt
+      createdAt: comment.createdAt,
     });
     await batch.commit();
-    this._taskComments.update(rows =>
-      [...rows.filter(row => row.id !== comment.id), comment]
-        .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+    this._taskComments.update((rows) =>
+      [...rows.filter((row) => row.id !== comment.id), comment].sort((a, b) =>
+        a.createdAt.localeCompare(b.createdAt),
+      ),
     );
   }
 
   async markNotificationRead(notificationId: string): Promise<void> {
-    const notification = this._notifications().find(item => item.id === notificationId);
+    const notification = this._notifications().find(
+      (item) => item.id === notificationId,
+    );
     if (!notification || notification.read) return;
-    await updateDoc(doc(firestore, 'notifications', notificationId), { read: true });
-    this._notifications.update(rows =>
-      rows.map(row => (row.id === notificationId ? { ...row, read: true } : row))
+    await updateDoc(doc(firestore, 'notifications', notificationId), {
+      read: true,
+    });
+    this._notifications.update((rows) =>
+      rows.map((row) =>
+        row.id === notificationId ? { ...row, read: true } : row,
+      ),
     );
   }
 
   async markAllNotificationsRead(): Promise<void> {
-    const unread = this._notifications().filter(notification => !notification.read);
+    const unread = this._notifications().filter(
+      (notification) => !notification.read,
+    );
     if (!unread.length) return;
     const batch = writeBatch(firestore);
-    unread.forEach(notification =>
-      batch.update(doc(firestore, 'notifications', notification.id), { read: true })
+    unread.forEach((notification) =>
+      batch.update(doc(firestore, 'notifications', notification.id), {
+        read: true,
+      }),
     );
     await batch.commit();
-    this._notifications.update(rows =>
-      rows.map(row => ({ ...row, read: true }))
+    this._notifications.update((rows) =>
+      rows.map((row) => ({ ...row, read: true })),
     );
   }
 
   async addTask(task: Omit<Task, 'id' | 'createdAt'>): Promise<void> {
     const user = this.requireUser();
-    const project = this._projects().find(item => item.id === task.projectId);
+    const project = this._projects().find((item) => item.id === task.projectId);
     if (user.role !== 'project_leader' || project?.leaderId !== user.id) {
       throw new Error('Only the project leader can assign tasks.');
     }
-    if (!(project.memberIds ?? []).includes(task.assigneeId) && project.leaderId !== task.assigneeId) {
+    if (
+      !(project.memberIds ?? []).includes(task.assigneeId) &&
+      project.leaderId !== task.assigneeId
+    ) {
       throw new Error('Choose a member of this project as the assignee.');
     }
     const createdAt = new Date().toISOString().slice(0, 10);
@@ -592,136 +743,209 @@ export class DataService {
       userId: user.id,
       type: 'task_assigned',
       message: `Assigned task: ${task.title}`,
-      createdAt: new Date().toISOString()
+      createdAt: new Date().toISOString(),
     });
-    batch.set(doc(collection(firestore, 'auditLogs')), this.auditEntry(
-      user,
-      'task.created',
-      taskReference.id,
-      task.title,
-      `Assigned “${task.title}” to ${this._team().find(member => member.id === task.assigneeId)?.name ?? 'a team member'}.`
-    ));
+    batch.set(
+      doc(collection(firestore, 'auditLogs')),
+      this.auditEntry(
+        user,
+        'task.created',
+        taskReference.id,
+        task.title,
+        `Assigned “${task.title}” to ${this._team().find((member) => member.id === task.assigneeId)?.name ?? 'a team member'}.`,
+      ),
+    );
     await batch.commit();
   }
 
-  async updateProject(projectId: string, changes: Partial<Project>): Promise<void> {
+  async updateProject(
+    projectId: string,
+    changes: Partial<Project>,
+  ): Promise<void> {
     const actor = this.requireUser();
-    const project = this._projects().find(item => item.id === projectId);
+    const project = this._projects().find((item) => item.id === projectId);
     if (!project) throw new Error('Project is no longer available.');
-    const isProjectLeader = actor.role === 'project_leader' && project.leaderId === actor.id;
-    const isAssignedAdviser = actor.role === 'adviser' && project.adviserId === actor.id;
+    const isProjectLeader =
+      actor.role === 'project_leader' && project.leaderId === actor.id;
+    const isAssignedAdviser =
+      actor.role === 'adviser' && project.adviserId === actor.id;
     const allowedProjectLeaderChanges = [
-      'title', 'description', 'deadline', 'deadlineTime', 'adviserId', 'memberIds', 'status', 'progress', 'color'
+      'title',
+      'description',
+      'deadline',
+      'deadlineTime',
+      'adviserId',
+      'memberIds',
+      'status',
+      'progress',
+      'color',
     ];
     const leaderChange =
       isProjectLeader &&
       Object.keys(changes).length > 0 &&
-      Object.keys(changes).every(key => allowedProjectLeaderChanges.includes(key));
+      Object.keys(changes).every((key) =>
+        allowedProjectLeaderChanges.includes(key),
+      );
     const allowedAdviserChanges = ['status', 'progress'];
     const adviserOnlyChange =
       isAssignedAdviser &&
       Object.keys(changes).length > 0 &&
-      Object.keys(changes).every(key => allowedAdviserChanges.includes(key));
+      Object.keys(changes).every((key) => allowedAdviserChanges.includes(key));
     if (!leaderChange && !adviserOnlyChange) {
-      throw new Error('Only the project leader or assigned adviser can update this project.');
+      throw new Error(
+        'Only the project leader or assigned adviser can update this project.',
+      );
     }
     const batch = writeBatch(firestore);
     batch.update(doc(firestore, 'projects', projectId), changes);
-    batch.set(doc(collection(firestore, 'auditLogs')), this.auditEntry(
-      actor,
-      'project.updated',
-      projectId,
-      project?.title,
-      `Updated ${project?.title ?? 'project'}: ${Object.keys(changes).join(', ')}.`
-    ));
+    batch.set(
+      doc(collection(firestore, 'auditLogs')),
+      this.auditEntry(
+        actor,
+        'project.updated',
+        projectId,
+        project?.title,
+        `Updated ${project?.title ?? 'project'}: ${Object.keys(changes).join(', ')}.`,
+      ),
+    );
     await batch.commit();
   }
 
   async addProjectFeedback(projectId: string, feedback: string): Promise<void> {
     const actor = this.requireUser();
-    const project = this._projects().find(item => item.id === projectId);
+    const project = this._projects().find((item) => item.id === projectId);
     const message = feedback.trim();
-    if (!project || actor.role !== 'adviser' || project.adviserId !== actor.id) {
-      throw new Error('Only the project’s assigned adviser can add official feedback.');
+    if (
+      !project ||
+      actor.role !== 'adviser' ||
+      project.adviserId !== actor.id
+    ) {
+      throw new Error(
+        'Only the project’s assigned adviser can add official feedback.',
+      );
     }
     if (!message || message.length > MAX_TASK_COMMENT_LENGTH) {
-      throw new Error(`Adviser feedback must contain 1 to ${MAX_TASK_COMMENT_LENGTH} characters.`);
+      throw new Error(
+        `Adviser feedback must contain 1 to ${MAX_TASK_COMMENT_LENGTH} characters.`,
+      );
     }
     const batch = writeBatch(firestore);
     batch.update(doc(firestore, 'projects', projectId), {
-      feedback: arrayUnion(message)
+      feedback: arrayUnion(message),
     });
-    batch.set(doc(collection(firestore, 'auditLogs')), this.auditEntry(
-      actor,
-      'project.feedback_added',
-      projectId,
-      project?.title,
-      `Added adviser feedback to ${project.title}.`
-    ));
+    batch.set(
+      doc(collection(firestore, 'auditLogs')),
+      this.auditEntry(
+        actor,
+        'project.feedback_added',
+        projectId,
+        project?.title,
+        `Added adviser feedback to ${project.title}.`,
+      ),
+    );
     await batch.commit();
   }
 
   async deleteProject(projectId: string): Promise<void> {
     const actor = this.requireUser();
-    const project = this._projects().find(item => item.id === projectId);
+    const project = this._projects().find((item) => item.id === projectId);
     if (actor.role !== 'project_leader' || project?.leaderId !== actor.id) {
       throw new Error('Only the project leader can delete this project.');
     }
-    const relatedCollections = ['tasks', 'files', 'fileContents', 'taskComments', 'activities'] as const;
-    const relatedSnapshots = await Promise.all(relatedCollections.map(collectionName =>
-      getDocs(query(
-        collection(firestore, collectionName),
-        where('projectId', '==', projectId)
-      ))
-    ));
-    const chunkSnapshots = await Promise.all(relatedSnapshots[2].docs.map(record =>
-      getDocs(collection(firestore, 'fileContents', record.id, 'chunks'))
-    ));
+    const relatedCollections = [
+      'tasks',
+      'files',
+      'fileContents',
+      'taskComments',
+      'activities',
+    ] as const;
+    const relatedSnapshots = await Promise.all(
+      relatedCollections.map((collectionName) =>
+        getDocs(
+          query(
+            collection(firestore, collectionName),
+            where('projectId', '==', projectId),
+          ),
+        ),
+      ),
+    );
+    const chunkSnapshots = await Promise.all(
+      relatedSnapshots[2].docs.map((record) =>
+        getDocs(collection(firestore, 'fileContents', record.id, 'chunks')),
+      ),
+    );
     const cleanupRefs = [
       ...relatedSnapshots.flatMap((snapshot, index) =>
-      snapshot.docs.map(record => doc(firestore, relatedCollections[index], record.id))
+        snapshot.docs.map((record) =>
+          doc(firestore, relatedCollections[index], record.id),
+        ),
       ),
-      ...chunkSnapshots.flatMap(snapshot =>
-        snapshot.docs.map(record => record.ref)
-      )
+      ...chunkSnapshots.flatMap((snapshot) =>
+        snapshot.docs.map((record) => record.ref),
+      ),
     ];
-    for (let offset = 0; offset < cleanupRefs.length; offset += FIRESTORE_BATCH_LIMIT) {
+    for (
+      let offset = 0;
+      offset < cleanupRefs.length;
+      offset += FIRESTORE_BATCH_LIMIT
+    ) {
       const cleanupBatch = writeBatch(firestore);
       cleanupRefs
         .slice(offset, offset + FIRESTORE_BATCH_LIMIT)
-        .forEach(reference => cleanupBatch.delete(reference));
+        .forEach((reference) => cleanupBatch.delete(reference));
       await cleanupBatch.commit();
     }
 
     const batch = writeBatch(firestore);
     batch.delete(doc(firestore, 'projects', projectId));
-    batch.set(doc(collection(firestore, 'auditLogs')), this.auditEntry(
-      actor,
-      'project.deleted',
-      projectId,
-      project?.title,
-      `Deleted project “${project?.title ?? projectId}” and its related records.`
-    ));
+    batch.set(
+      doc(collection(firestore, 'auditLogs')),
+      this.auditEntry(
+        actor,
+        'project.deleted',
+        projectId,
+        project?.title,
+        `Deleted project “${project?.title ?? projectId}” and its related records.`,
+      ),
+    );
     await batch.commit();
-    this._files.update(files => files.filter(file => file.projectId !== projectId));
-    this._taskComments.update(comments => comments.filter(comment => comment.projectId !== projectId));
-    this._activities.update(activities => activities.filter(activity => activity.projectId !== projectId));
+    this._files.update((files) =>
+      files.filter((file) => file.projectId !== projectId),
+    );
+    this._taskComments.update((comments) =>
+      comments.filter((comment) => comment.projectId !== projectId),
+    );
+    this._activities.update((activities) =>
+      activities.filter((activity) => activity.projectId !== projectId),
+    );
     try {
       await this.localFileStore.removeProjectFiles(actor.id, projectId);
     } catch (error) {
-      console.error('Project was deleted, but browser-local files could not be removed.', error);
-      throw new Error('Project deleted, but browser-local files could not be removed from this device.');
+      console.error(
+        'Project was deleted, but browser-local files could not be removed.',
+        error,
+      );
+      throw new Error(
+        'Project deleted, but browser-local files could not be removed from this device.',
+      );
     }
-    this._localFiles.update(files => files.filter(file => file.projectId !== projectId));
+    this._localFiles.update((files) =>
+      files.filter((file) => file.projectId !== projectId),
+    );
   }
 
-  async uploadFile(file: File, projectId: string, uploadedBy: string): Promise<void> {
+  async uploadFile(
+    file: File,
+    projectId: string,
+    uploadedBy: string,
+  ): Promise<void> {
     const actor = this.requireUser();
-    if (actor.id !== uploadedBy) throw new Error('You can only upload files as the signed-in user.');
+    if (actor.id !== uploadedBy)
+      throw new Error('You can only upload files as the signed-in user.');
     if (file.size > MAX_SHARED_FILE_BYTES) {
       throw new Error('Project files must be 5 MB or smaller.');
     }
-    if (!this._projects().some(project => project.id === projectId)) {
+    if (!this._projects().some((project) => project.id === projectId)) {
       throw new Error('You do not have access to this project.');
     }
 
@@ -732,41 +956,51 @@ export class DataService {
       uploadedBy: actor.id,
       size: file.size,
       uploadedAt: new Date().toISOString().slice(0, 10),
-      type: file.type || 'application/octet-stream'
+      type: file.type || 'application/octet-stream',
     };
     const batch = writeBatch(firestore);
     batch.set(doc(firestore, 'files', fileItem.id), fileItem);
     await this.addFileContents(batch, fileItem, file);
-    const project = this._projects().find(item => item.id === projectId);
+    const project = this._projects().find((item) => item.id === projectId);
     batch.set(doc(collection(firestore, 'activities')), {
       projectId,
       userId: actor.id,
       userName: actor.name,
       type: 'file_uploaded',
       message: `Uploaded ${file.name}`,
-      createdAt: new Date().toISOString()
+      createdAt: new Date().toISOString(),
     });
-    batch.set(doc(collection(firestore, 'auditLogs')), this.auditEntry(
-      actor,
-      'file.uploaded',
-      fileItem.id,
-      file.name,
-      `Uploaded ${file.name} to ${project?.title ?? 'project'}.`
-    ));
+    batch.set(
+      doc(collection(firestore, 'auditLogs')),
+      this.auditEntry(
+        actor,
+        'file.uploaded',
+        fileItem.id,
+        file.name,
+        `Uploaded ${file.name} to ${project?.title ?? 'project'}.`,
+      ),
+    );
     await batch.commit();
-    this._files.update(files => [fileItem, ...files.filter(item => item.id !== fileItem.id)]);
+    this._files.update((files) => [
+      fileItem,
+      ...files.filter((item) => item.id !== fileItem.id),
+    ]);
   }
 
   async downloadFile(file: FileItem): Promise<Blob> {
     const actor = this.requireUser();
-    if (!this._projects().some(project => project.id === file.projectId)) {
+    if (!this._projects().some((project) => project.id === file.projectId)) {
       throw new Error('You do not have access to this project file.');
     }
     const snapshot = await getDoc(doc(firestore, 'fileContents', file.id));
-    if (!snapshot.exists()) throw new Error('File contents are no longer available.');
+    if (!snapshot.exists())
+      throw new Error('File contents are no longer available.');
     const content = snapshot.data();
     const contentType = content['contentType'];
-    if (content['projectId'] !== file.projectId || typeof contentType !== 'string') {
+    if (
+      content['projectId'] !== file.projectId ||
+      typeof contentType !== 'string'
+    ) {
       throw new Error('The stored file contents are invalid.');
     }
 
@@ -776,19 +1010,22 @@ export class DataService {
     } else {
       const chunkCount = content['chunkCount'];
       if (
-        !Number.isInteger(chunkCount)
-        || chunkCount < 1
-        || chunkCount > MAX_FILE_CONTENT_CHUNKS
-        || content['size'] !== file.size
-        || chunkCount !== Math.max(1, Math.ceil(file.size / FILE_CONTENT_CHUNK_BYTES))
+        !Number.isInteger(chunkCount) ||
+        chunkCount < 1 ||
+        chunkCount > MAX_FILE_CONTENT_CHUNKS ||
+        content['size'] !== file.size ||
+        chunkCount !==
+          Math.max(1, Math.ceil(file.size / FILE_CONTENT_CHUNK_BYTES))
       ) {
         throw new Error('The stored file contents are invalid.');
       }
 
-      const chunkSnapshot = await getDocs(query(
-        collection(firestore, 'fileContents', file.id, 'chunks'),
-        orderBy('index')
-      ));
+      const chunkSnapshot = await getDocs(
+        query(
+          collection(firestore, 'fileContents', file.id, 'chunks'),
+          orderBy('index'),
+        ),
+      );
       if (chunkSnapshot.size !== chunkCount) {
         throw new Error('The stored file is incomplete.');
       }
@@ -796,19 +1033,19 @@ export class DataService {
       const decodedChunks = chunkSnapshot.docs.map((record, index) => {
         const chunk = record.data();
         if (
-          record.id !== String(index)
-          || chunk['index'] !== index
-          || chunk['projectId'] !== file.projectId
-          || chunk['uploadedBy'] !== file.uploadedBy
-          || chunk['contentType'] !== contentType
-          || typeof chunk['dataBase64'] !== 'string'
+          record.id !== String(index) ||
+          chunk['index'] !== index ||
+          chunk['projectId'] !== file.projectId ||
+          chunk['uploadedBy'] !== file.uploadedBy ||
+          chunk['contentType'] !== contentType ||
+          typeof chunk['dataBase64'] !== 'string'
         ) {
           throw new Error('The stored file contents are invalid.');
         }
         const decoded = this.decodeFileChunk(chunk['dataBase64']);
         const expectedSize = Math.min(
           FILE_CONTENT_CHUNK_BYTES,
-          file.size - index * FILE_CONTENT_CHUNK_BYTES
+          file.size - index * FILE_CONTENT_CHUNK_BYTES,
         );
         if (decoded.byteLength !== expectedSize) {
           throw new Error('The stored file contents are invalid.');
@@ -828,65 +1065,84 @@ export class DataService {
     }
     const buffer = new ArrayBuffer(bytes.byteLength);
     new Uint8Array(buffer).set(bytes);
-    const project = this._projects().find(item => item.id === file.projectId);
+    const project = this._projects().find((item) => item.id === file.projectId);
     const batch = writeBatch(firestore);
     batch.set(doc(collection(firestore, 'activities')), {
       projectId: file.projectId,
       userId: actor.id,
       type: 'file_downloaded',
       message: `Downloaded ${file.name}`,
-      createdAt: new Date().toISOString()
+      createdAt: new Date().toISOString(),
     });
-    batch.set(doc(collection(firestore, 'auditLogs')), this.auditEntry(
-      actor,
-      'file.downloaded',
-      file.id,
-      file.name,
-      `Downloaded ${file.name} from ${project?.title ?? 'project'}.`
-    ));
+    batch.set(
+      doc(collection(firestore, 'auditLogs')),
+      this.auditEntry(
+        actor,
+        'file.downloaded',
+        file.id,
+        file.name,
+        `Downloaded ${file.name} from ${project?.title ?? 'project'}.`,
+      ),
+    );
     await batch.commit();
     return new Blob([buffer], { type: contentType });
   }
 
   async removeFile(fileId: string): Promise<void> {
     const actor = this.requireUser();
-    const file = this._files().find(item => item.id === fileId);
+    const file = this._files().find((item) => item.id === fileId);
     if (!file) throw new Error('File is no longer available.');
-    const project = this._projects().find(item => item.id === file.projectId);
-    const contentChunks = await getDocs(collection(firestore, 'fileContents', fileId, 'chunks'));
+    const project = this._projects().find((item) => item.id === file.projectId);
+    const contentChunks = await getDocs(
+      collection(firestore, 'fileContents', fileId, 'chunks'),
+    );
     const batch = writeBatch(firestore);
     batch.delete(doc(firestore, 'files', fileId));
     batch.delete(doc(firestore, 'fileContents', fileId));
-    contentChunks.docs.forEach(chunk => batch.delete(chunk.ref));
-    batch.set(doc(collection(firestore, 'auditLogs')), this.auditEntry(
-      actor,
-      'file.deleted',
-      fileId,
-      file.name,
-      `Removed ${file.name} from ${project?.title ?? 'project'}.`
-    ));
+    contentChunks.docs.forEach((chunk) => batch.delete(chunk.ref));
+    batch.set(
+      doc(collection(firestore, 'auditLogs')),
+      this.auditEntry(
+        actor,
+        'file.deleted',
+        fileId,
+        file.name,
+        `Removed ${file.name} from ${project?.title ?? 'project'}.`,
+      ),
+    );
     await batch.commit();
-    this._files.update(files => files.filter(item => item.id !== fileId));
+    this._files.update((files) => files.filter((item) => item.id !== fileId));
   }
 
   async shareLocalFile(fileId: string): Promise<void> {
     const actor = this.requireUser();
     const localFile = await this.localFileStore.get(actor.id, fileId);
-    const file = new File([localFile.blob], localFile.name, { type: localFile.type });
+    const file = new File([localFile.blob], localFile.name, {
+      type: localFile.type,
+    });
     await this.uploadFile(file, localFile.projectId, actor.id);
     try {
       await this.localFileStore.remove(actor.id, fileId);
     } catch (error) {
-      console.error('The file was shared, but its old local copy could not be removed.', error);
-      throw new Error('File shared with the project, but the old browser-only copy could not be removed.');
+      console.error(
+        'The file was shared, but its old local copy could not be removed.',
+        error,
+      );
+      throw new Error(
+        'File shared with the project, but the old browser-only copy could not be removed.',
+      );
     }
-    this._localFiles.update(files => files.filter(item => item.id !== fileId));
+    this._localFiles.update((files) =>
+      files.filter((item) => item.id !== fileId),
+    );
   }
 
   async removeLocalFile(fileId: string): Promise<void> {
     const actor = this.requireUser();
     await this.localFileStore.remove(actor.id, fileId);
-    this._localFiles.update(files => files.filter(item => item.id !== fileId));
+    this._localFiles.update((files) =>
+      files.filter((item) => item.id !== fileId),
+    );
   }
 
   async downloadLocalFile(fileId: string): Promise<Blob> {
@@ -898,132 +1154,169 @@ export class DataService {
   async updateManagedUserProfile(
     userId: string,
     changes: Pick<User, 'name' | 'email' | 'role'> &
-      Partial<Pick<User, 'studentId' | 'department' | 'program' | 'phone'>>
+      Partial<Pick<User, 'studentId' | 'department' | 'program' | 'phone'>>,
   ): Promise<void> {
     const actor = this.requireAdmin();
-    const target = this._team().find(member => member.id === userId);
+    const target = this._team().find((member) => member.id === userId);
     if (!target) throw new Error('User is no longer available.');
-    if (changes.name.trim().length < 2) throw new Error('Enter the account holder’s full name.');
+    if (changes.name.trim().length < 2)
+      throw new Error('Enter the account holder’s full name.');
     if (!isAllowedEmail(changes.email)) {
       throw new Error('Enter a valid email address.');
     }
     await this.auth.updateManagedUserProfile(userId, changes);
-    await setDoc(doc(collection(firestore, 'auditLogs')), this.auditEntry(
-      actor,
-      'user.profile_updated',
-      userId,
-      changes.name.trim(),
-      `Updated account details for ${changes.name.trim()}.`
-    ));
+    await setDoc(
+      doc(collection(firestore, 'auditLogs')),
+      this.auditEntry(
+        actor,
+        'user.profile_updated',
+        userId,
+        changes.name.trim(),
+        `Updated account details for ${changes.name.trim()}.`,
+      ),
+    );
   }
 
   async updateTeamMemberRole(
     userId: string,
     role: User['role'],
-    options: { reason?: string } = {}
+    options: { reason?: string } = {},
   ): Promise<void> {
     const actor = this.requireAdmin();
-    const target = this._team().find(member => member.id === userId);
+    const target = this._team().find((member) => member.id === userId);
     if (!target) throw new Error('User is no longer available.');
-    if (target.approvalStatus === 'pending' || target.approvalStatus === 'rejected') {
-      throw new Error('Restore adviser account access before changing this account’s role.');
+    if (
+      target.approvalStatus === 'pending' ||
+      target.approvalStatus === 'rejected'
+    ) {
+      throw new Error(
+        'Restore adviser account access before changing this account’s role.',
+      );
     }
     if (target.role === role) return;
 
     if (role === 'admin') {
       if (actor.id === userId) {
-        throw new Error('You cannot grant administrator access to your own account.');
+        throw new Error(
+          'You cannot grant administrator access to your own account.',
+        );
       }
       if (target.isActive === false) {
-        throw new Error('Enable the account before granting administrator access.');
+        throw new Error(
+          'Enable the account before granting administrator access.',
+        );
       }
       const reason = options.reason?.trim() ?? '';
       if (reason.length < MIN_ADMIN_PROMOTION_REASON) {
         throw new Error(
-          `Granting administrator access needs a written justification of at least ${MIN_ADMIN_PROMOTION_REASON} characters.`
+          `Granting administrator access needs a written justification of at least ${MIN_ADMIN_PROMOTION_REASON} characters.`,
         );
       }
     }
 
-    if (target.role === 'admin' && role !== 'admin' && this.activeAdminCount() <= 1) {
-      throw new Error('The system must keep at least one active administrator.');
+    if (
+      target.role === 'admin' &&
+      role !== 'admin' &&
+      this.activeAdminCount() <= 1
+    ) {
+      throw new Error(
+        'The system must keep at least one active administrator.',
+      );
     }
 
     const reason = options.reason?.trim();
     const batch = writeBatch(firestore);
     batch.update(doc(firestore, 'users', userId), { role });
     batch.update(doc(firestore, 'teamDirectory', userId), { role });
-    batch.set(doc(collection(firestore, 'auditLogs')), this.auditEntry(
-      actor,
-      'user.role_changed',
-      userId,
-      target.name,
-      `Changed role from ${target.role} to ${role}.${reason ? ` Reason: ${reason}` : ''}`
-    ));
+    batch.set(
+      doc(collection(firestore, 'auditLogs')),
+      this.auditEntry(
+        actor,
+        'user.role_changed',
+        userId,
+        target.name,
+        `Changed role from ${target.role} to ${role}.${reason ? ` Reason: ${reason}` : ''}`,
+      ),
+    );
     batch.set(doc(collection(firestore, 'notifications')), {
       userId,
       kind: 'role_changed',
       title: 'Your SPMS role changed',
       body: `An administrator set your role to ${role.replace('_', ' ')}.`,
       createdAt: new Date().toISOString(),
-      read: false
+      read: false,
     });
     await batch.commit();
   }
 
   async setUserActive(userId: string, isActive: boolean): Promise<void> {
     const actor = this.requireAdmin();
-    const target = this._team().find(member => member.id === userId);
+    const target = this._team().find((member) => member.id === userId);
     if (!target) throw new Error('User is no longer available.');
     if (target.approvalStatus === 'pending') {
-      throw new Error('Review the adviser application before changing account access.');
+      throw new Error(
+        'Review the adviser application before changing account access.',
+      );
     }
-    if (actor.id === userId && !isActive) throw new Error('You cannot disable your own account.');
+    if (actor.id === userId && !isActive)
+      throw new Error('You cannot disable your own account.');
     if ((target.isActive !== false) === isActive) return;
     if (!isActive && target.role === 'admin' && this.activeAdminCount() <= 1) {
-      throw new Error('The system must keep at least one active administrator.');
+      throw new Error(
+        'The system must keep at least one active administrator.',
+      );
     }
     const now = new Date().toISOString();
     const batch = writeBatch(firestore);
-    const approvalStatus = isActive && target.approvalStatus === 'rejected'
-      ? 'approved'
-      : target.approvalStatus;
+    const approvalStatus =
+      isActive && target.approvalStatus === 'rejected'
+        ? 'approved'
+        : target.approvalStatus;
     batch.update(doc(firestore, 'users', userId), {
       isActive,
-      ...(approvalStatus ? { approvalStatus } : {})
+      ...(approvalStatus ? { approvalStatus } : {}),
     });
     batch.update(doc(firestore, 'teamDirectory', userId), {
       isActive,
-      ...(approvalStatus ? { approvalStatus } : {})
+      ...(approvalStatus ? { approvalStatus } : {}),
     });
-    batch.set(doc(collection(firestore, 'auditLogs')), this.auditEntry(
-      actor,
-      isActive ? 'user.account_enabled' : 'user.account_disabled',
-      userId,
-      target.name,
-      isActive ? 'Enabled account access.' : 'Disabled account access.'
-    ));
+    batch.set(
+      doc(collection(firestore, 'auditLogs')),
+      this.auditEntry(
+        actor,
+        isActive ? 'user.account_enabled' : 'user.account_disabled',
+        userId,
+        target.name,
+        isActive ? 'Enabled account access.' : 'Disabled account access.',
+      ),
+    );
     // The recipient keeps this notice even though their access is now closed.
     batch.set(doc(collection(firestore, 'notifications')), {
       userId,
       kind: isActive ? 'account_enabled' : 'account_disabled',
-      title: isActive ? 'Your SPMS account was re-enabled' : 'Your SPMS account was disabled',
+      title: isActive
+        ? 'Your SPMS account was re-enabled'
+        : 'Your SPMS account was disabled',
       body: isActive
         ? `Access was restored by ${actor.name} on ${now.slice(0, 10)}.`
         : `Access was closed by ${actor.name} on ${now.slice(0, 10)}. Contact the SPMS office if this was unexpected.`,
       createdAt: now,
-      read: false
+      read: false,
     });
     await batch.commit();
   }
 
   async reviewAdviserRegistration(
     userId: string,
-    decision: Extract<User['approvalStatus'], 'approved' | 'rejected'>
+    decision: Extract<User['approvalStatus'], 'approved' | 'rejected'>,
   ): Promise<void> {
     const actor = this.requireAdmin();
-    const target = this._team().find(member => member.id === userId);
-    if (!target || target.role !== 'adviser' || target.approvalStatus !== 'pending') {
+    const target = this._team().find((member) => member.id === userId);
+    if (
+      !target ||
+      target.role !== 'adviser' ||
+      target.approvalStatus !== 'pending'
+    ) {
       throw new Error('This adviser application is no longer awaiting review.');
     }
 
@@ -1032,28 +1325,35 @@ export class DataService {
     const batch = writeBatch(firestore);
     batch.update(doc(firestore, 'users', userId), {
       approvalStatus: decision,
-      isActive: approved
+      isActive: approved,
     });
     batch.update(doc(firestore, 'teamDirectory', userId), {
       approvalStatus: decision,
-      isActive: approved
+      isActive: approved,
     });
-    batch.set(doc(collection(firestore, 'auditLogs')), this.auditEntry(
-      actor,
-      approved ? 'user.adviser_application_approved' : 'user.adviser_application_rejected',
-      userId,
-      target.name,
-      `${approved ? 'Approved' : 'Rejected'} adviser registration for ${target.name}.`
-    ));
+    batch.set(
+      doc(collection(firestore, 'auditLogs')),
+      this.auditEntry(
+        actor,
+        approved
+          ? 'user.adviser_application_approved'
+          : 'user.adviser_application_rejected',
+        userId,
+        target.name,
+        `${approved ? 'Approved' : 'Rejected'} adviser registration for ${target.name}.`,
+      ),
+    );
     batch.set(doc(collection(firestore, 'notifications')), {
       userId,
       kind: 'adviser_application_reviewed',
-      title: approved ? 'Your adviser account was approved' : 'Your adviser application was not approved',
+      title: approved
+        ? 'Your adviser account was approved'
+        : 'Your adviser application was not approved',
       body: approved
         ? `Your adviser account was approved by ${actor.name}. You can now sign in.`
         : `Your adviser application was reviewed by ${actor.name}. Contact the SPMS office for more information.`,
       createdAt: now,
-      read: false
+      read: false,
     });
     await batch.commit();
   }
@@ -1061,29 +1361,42 @@ export class DataService {
   async updateSystemSettings(changes: SystemSettings): Promise<void> {
     const actor = this.requireAdmin();
     const batch = writeBatch(firestore);
-    batch.set(doc(firestore, 'systemSettings', 'general'), {
-      ...changes,
-      updatedAt: new Date().toISOString(),
-      updatedBy: actor.id
-    }, { merge: true });
-    batch.set(doc(collection(firestore, 'auditLogs')), this.auditEntry(
-      actor,
-      'system.settings_updated',
-      undefined,
-      undefined,
-      'Updated general system settings.'
-    ));
+    batch.set(
+      doc(firestore, 'systemSettings', 'general'),
+      {
+        ...changes,
+        updatedAt: new Date().toISOString(),
+        updatedBy: actor.id,
+      },
+      { merge: true },
+    );
+    batch.set(
+      doc(collection(firestore, 'auditLogs')),
+      this.auditEntry(
+        actor,
+        'system.settings_updated',
+        undefined,
+        undefined,
+        'Updated general system settings.',
+      ),
+    );
     await batch.commit();
   }
 
   async updateProgramCatalog(programs: string[]): Promise<void> {
     const actor = this.requireAdmin();
-    const cleanPrograms = programs.map(program => program.trim());
-    if (!cleanPrograms.length || cleanPrograms.some(program => !program)) {
-      throw new Error('Keep at least one academic program and provide a name for each.');
+    const cleanPrograms = programs.map((program) => program.trim());
+    if (!cleanPrograms.length || cleanPrograms.some((program) => !program)) {
+      throw new Error(
+        'Keep at least one academic program and provide a name for each.',
+      );
     }
-    if (cleanPrograms.some(program => program.length > 100)) throw new Error('Program names must be 100 characters or fewer.');
-    if (new Set(cleanPrograms.map(program => program.toLocaleLowerCase())).size !== cleanPrograms.length) {
+    if (cleanPrograms.some((program) => program.length > 100))
+      throw new Error('Program names must be 100 characters or fewer.');
+    if (
+      new Set(cleanPrograms.map((program) => program.toLocaleLowerCase()))
+        .size !== cleanPrograms.length
+    ) {
       throw new Error('Program names must be unique.');
     }
 
@@ -1091,57 +1404,87 @@ export class DataService {
     const settingsSnapshot = await getDoc(settingsRef);
     const currentSettings: SystemSettings = {
       ...DEFAULT_SYSTEM_SETTINGS,
-      ...(settingsSnapshot.exists() ? settingsSnapshot.data() as Partial<SystemSettings> : {})
+      ...(settingsSnapshot.exists()
+        ? (settingsSnapshot.data() as Partial<SystemSettings>)
+        : {}),
     };
-    const removedPrograms = currentSettings.programs.filter(program => !cleanPrograms.includes(program));
+    const removedPrograms = currentSettings.programs.filter(
+      (program) => !cleanPrograms.includes(program),
+    );
     if (removedPrograms.length) {
       const accounts = await getDocs(collection(firestore, 'users'));
       const assignedProgram = accounts.docs
-        .map(account => account.data()['program'])
-        .find(program => typeof program === 'string' && removedPrograms.includes(program));
+        .map((account) => account.data()['program'])
+        .find(
+          (program) =>
+            typeof program === 'string' && removedPrograms.includes(program),
+        );
       if (assignedProgram) {
-        throw new Error(`Cannot remove ${assignedProgram}; it is assigned to student accounts.`);
+        throw new Error(
+          `Cannot remove ${assignedProgram}; it is assigned to student accounts.`,
+        );
       }
     }
 
     const updatedSettings = { ...currentSettings, programs: cleanPrograms };
     const batch = writeBatch(firestore);
-    batch.set(settingsRef, {
-      ...updatedSettings,
-      updatedAt: new Date().toISOString(),
-      updatedBy: actor.id
-    }, { merge: true });
-    batch.set(doc(collection(firestore, 'auditLogs')), this.auditEntry(
-      actor,
-      'system.programs_updated',
-      undefined,
-      undefined,
-      `Updated the academic program catalog (${cleanPrograms.length} programs).`
-    ));
+    batch.set(
+      settingsRef,
+      {
+        ...updatedSettings,
+        updatedAt: new Date().toISOString(),
+        updatedBy: actor.id,
+      },
+      { merge: true },
+    );
+    batch.set(
+      doc(collection(firestore, 'auditLogs')),
+      this.auditEntry(
+        actor,
+        'system.programs_updated',
+        undefined,
+        undefined,
+        `Updated the academic program catalog (${cleanPrograms.length} programs).`,
+      ),
+    );
     await batch.commit();
     this._systemSettings.set(updatedSettings);
   }
 
-  private listenTasks(user: User, projectIds: string[], unsubscribers: Unsubscribe[]): void {
+  private listenTasks(
+    user: User,
+    projectIds: string[],
+    unsubscribers: Unsubscribe[],
+  ): void {
     if (user.role === 'student') {
-      this.listenProjectCollection<Task>('tasks', projectIds, unsubscribers, rows => {
-          this._tasks.set(rows.filter(task => task.assigneeId === user.id));
+      this.listenProjectCollection<Task>(
+        'tasks',
+        projectIds,
+        unsubscribers,
+        (rows) => {
+          this._tasks.set(rows.filter((task) => task.assigneeId === user.id));
           this.rebuildDeadlines();
-      });
+        },
+      );
       return;
     }
 
-    this.listenProjectCollection<Task>('tasks', projectIds, unsubscribers, rows => {
-      this._tasks.set(rows);
-      this.rebuildDeadlines();
-    });
+    this.listenProjectCollection<Task>(
+      'tasks',
+      projectIds,
+      unsubscribers,
+      (rows) => {
+        this._tasks.set(rows);
+        this.rebuildDeadlines();
+      },
+    );
   }
 
   private listenProjectCollection<T extends { id: string }>(
     collectionName: string,
     projectIds: string[],
     unsubscribers: Unsubscribe[],
-    onRows: (rows: T[]) => void
+    onRows: (rows: T[]) => void,
   ): void {
     if (!projectIds.length) {
       onRows([]);
@@ -1149,60 +1492,83 @@ export class DataService {
     }
 
     const chunks: string[][] = [];
-    for (let index = 0; index < projectIds.length; index += PROJECT_QUERY_LIMIT) {
+    for (
+      let index = 0;
+      index < projectIds.length;
+      index += PROJECT_QUERY_LIMIT
+    ) {
       chunks.push(projectIds.slice(index, index + PROJECT_QUERY_LIMIT));
     }
 
     const documents = new Map<string, T>();
-    chunks.forEach(projectIdChunk => {
-      unsubscribers.push(onSnapshot(
-        query(collection(firestore, collectionName), where('projectId', 'in', projectIdChunk)),
-        snapshot => {
-          snapshot.docChanges().forEach(change => {
-            if (change.type === 'removed') documents.delete(change.doc.id);
-            else documents.set(change.doc.id, this.mapDocument<T>(change.doc));
-          });
-          onRows([...documents.values()]);
-        },
-        error => console.error(`Unable to load ${collectionName} from Firestore.`, error)
-      ));
+    chunks.forEach((projectIdChunk) => {
+      unsubscribers.push(
+        onSnapshot(
+          query(
+            collection(firestore, collectionName),
+            where('projectId', 'in', projectIdChunk),
+          ),
+          (snapshot) => {
+            snapshot.docChanges().forEach((change) => {
+              if (change.type === 'removed') documents.delete(change.doc.id);
+              else
+                documents.set(change.doc.id, this.mapDocument<T>(change.doc));
+            });
+            onRows([...documents.values()]);
+          },
+          (error) =>
+            console.error(
+              `Unable to load ${collectionName} from Firestore.`,
+              error,
+            ),
+        ),
+      );
     });
   }
 
-  private mapDocuments<T extends { id: string }>(documents: QueryDocumentSnapshot<DocumentData>[]): T[] {
-    return documents.map(document => this.mapDocument<T>(document));
+  private mapDocuments<T extends { id: string }>(
+    documents: QueryDocumentSnapshot<DocumentData>[],
+  ): T[] {
+    return documents.map((document) => this.mapDocument<T>(document));
   }
 
-  private mapDocument<T extends { id: string }>(document: QueryDocumentSnapshot<DocumentData>): T {
+  private mapDocument<T extends { id: string }>(
+    document: QueryDocumentSnapshot<DocumentData>,
+  ): T {
     return { ...document.data(), id: document.id } as T;
   }
 
   private rebuildDeadlines(): void {
     const projectDeadlines: DeadlineItem[] = this._projects()
-      .filter(project => project.status !== 'completed' && !!project.deadline)
-      .map(project => ({
+      .filter((project) => project.status !== 'completed' && !!project.deadline)
+      .map((project) => ({
         id: `project-${project.id}`,
         projectId: project.id,
         title: `${project.title} deadline`,
         projectTitle: project.title,
         dueDate: project.deadline!,
         dueTime: project.deadlineTime,
-        type: 'report'
+        type: 'report',
       }));
     const taskDeadlines: DeadlineItem[] = this._tasks()
-      .filter(task => task.status !== 'completed')
-      .map(task => ({
+      .filter((task) => task.status !== 'completed')
+      .map((task) => ({
         id: task.id,
         projectId: task.projectId,
         title: task.title,
-        projectTitle: this._projects().find(project => project.id === task.projectId)?.title ?? 'Project',
+        projectTitle:
+          this._projects().find((project) => project.id === task.projectId)
+            ?.title ?? 'Project',
         dueDate: task.dueDate,
         dueTime: task.dueTime,
-        type: 'task'
+        type: 'task',
       }));
     this._deadlines.set(
-      [...projectDeadlines, ...taskDeadlines]
-        .sort((a, b) => dueSortKey(a.dueDate, a.dueTime).localeCompare(dueSortKey(b.dueDate, b.dueTime)))
+      [...projectDeadlines, ...taskDeadlines].sort((a, b) =>
+        dueSortKey(a.dueDate, a.dueTime).localeCompare(
+          dueSortKey(b.dueDate, b.dueTime),
+        ),
+      ),
     );
   }
 
@@ -1214,12 +1580,15 @@ export class DataService {
 
   private requireAdmin(): User {
     const user = this.requireUser();
-    if (user.role !== 'admin') throw new Error('Administrator access is required.');
+    if (user.role !== 'admin')
+      throw new Error('Administrator access is required.');
     return user;
   }
 
   private activeAdminCount(): number {
-    return this._team().filter(member => member.role === 'admin' && member.isActive !== false).length;
+    return this._team().filter(
+      (member) => member.role === 'admin' && member.isActive !== false,
+    ).length;
   }
 
   private auditEntry(
@@ -1227,14 +1596,14 @@ export class DataService {
     action: string,
     targetId: string | undefined,
     targetName: string | undefined,
-    details: string
+    details: string,
   ): Omit<AuditRecord, 'id'> {
     const record: Omit<AuditRecord, 'id'> = {
       action,
       actorId: actor.id,
       actorName: actor.name,
       details,
-      createdAt: new Date().toISOString()
+      createdAt: new Date().toISOString(),
     };
     if (targetId) record.targetId = targetId;
     if (targetName) record.targetName = targetName;
@@ -1244,38 +1613,52 @@ export class DataService {
   private async loadLocalFiles(
     userId: string,
     projectIds: string[],
-    isDisposed: () => boolean
+    isDisposed: () => boolean,
   ): Promise<void> {
     try {
       const files = await this.localFileStore.list(userId, projectIds);
       if (!isDisposed()) this._localFiles.set(files);
     } catch (error) {
-      if (!isDisposed()) console.error('Unable to load local project files.', error);
+      if (!isDisposed())
+        console.error('Unable to load local project files.', error);
     }
   }
 
-  private async addFileContents(batch: WriteBatch, fileItem: FileItem, file: File): Promise<void> {
-    const chunkCount = Math.max(1, Math.ceil(file.size / FILE_CONTENT_CHUNK_BYTES));
+  private async addFileContents(
+    batch: WriteBatch,
+    fileItem: FileItem,
+    file: File,
+  ): Promise<void> {
+    const chunkCount = Math.max(
+      1,
+      Math.ceil(file.size / FILE_CONTENT_CHUNK_BYTES),
+    );
     batch.set(doc(firestore, 'fileContents', fileItem.id), {
       projectId: fileItem.projectId,
       uploadedBy: fileItem.uploadedBy,
       contentType: fileItem.type,
       size: fileItem.size,
-      chunkCount
+      chunkCount,
     });
 
     for (let index = 0; index < chunkCount; index++) {
       const start = index * FILE_CONTENT_CHUNK_BYTES;
       const dataBase64 = await this.encodeFileChunk(
-        file.slice(start, Math.min(start + FILE_CONTENT_CHUNK_BYTES, file.size))
+        file.slice(
+          start,
+          Math.min(start + FILE_CONTENT_CHUNK_BYTES, file.size),
+        ),
       );
-      batch.set(doc(firestore, 'fileContents', fileItem.id, 'chunks', String(index)), {
-        projectId: fileItem.projectId,
-        uploadedBy: fileItem.uploadedBy,
-        contentType: fileItem.type,
-        index,
-        dataBase64
-      });
+      batch.set(
+        doc(firestore, 'fileContents', fileItem.id, 'chunks', String(index)),
+        {
+          projectId: fileItem.projectId,
+          uploadedBy: fileItem.uploadedBy,
+          contentType: fileItem.type,
+          index,
+          dataBase64,
+        },
+      );
     }
   }
 
@@ -1284,7 +1667,9 @@ export class DataService {
     let binary = '';
     const chunkSize = 0x8000;
     for (let offset = 0; offset < bytes.length; offset += chunkSize) {
-      binary += String.fromCharCode(...bytes.subarray(offset, offset + chunkSize));
+      binary += String.fromCharCode(
+        ...bytes.subarray(offset, offset + chunkSize),
+      );
     }
     return btoa(binary);
   }

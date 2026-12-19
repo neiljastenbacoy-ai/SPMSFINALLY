@@ -1,10 +1,11 @@
-import { Component, ElementRef, inject, signal, ViewChild } from '@angular/core';
+import { Component, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { DataService, MAX_SHARED_FILE_BYTES } from '../../core/services/data.service';
 import { AuthService } from '../../core/services/auth.service';
+import { ModalDialogDirective } from '../../core/directives/modal-dialog.directive';
 import { FileItem, Task, TaskStatus, TaskSubmissionStatus, User, UserRole } from '../../core/models/models';
 import { dueSortKey, formatTime, isValidTime } from '../../core/utils/date-time';
 
@@ -14,7 +15,7 @@ const PRIORITY_RANK: Record<Task['priority'], number> = { high: 0, medium: 1, lo
 @Component({
   selector: 'app-tasks',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink],
+  imports: [CommonModule, FormsModule, RouterLink, ModalDialogDirective],
   template: `
     <div class="page-head">
       <div>
@@ -69,109 +70,127 @@ const PRIORITY_RANK: Record<Task['priority'], number> = { high: 0, medium: 1, lo
     @if (actionError()) { <div class="action-error">{{ actionError() }}</div> }
 
     @if (showForm()) {
-      <dialog #taskCreateDialog class="modal task-create-modal" role="dialog" aria-modal="true"
-        (click)="closeCreateOnBackdrop($event, taskCreateDialog)"
-        (cancel)="closeCreateOnCancel($event)"
-        aria-labelledby="task-create-title">
-          <h2 id="task-create-title">Create task</h2>
-          @if (actionError()) { <div class="action-error">{{ actionError() }}</div> }
-          <label class="task-title-field"
-            >Task title
-            <input
-              [(ngModel)]="form.title"
-              placeholder="What needs to be done?"
-          /></label>
-          <label
-            >Project
-            <select [(ngModel)]="form.projectId" (ngModelChange)="selectProject($event)">
-              <option value="">Select a project</option>
-              @for (project of data.projects(); track project.id) {
-                <option [value]="project.id">{{ project.title }}</option>
-              }
-            </select>
-          </label>
-          <label
-            >Assignee
-            <select [(ngModel)]="form.assigneeId">
-              <option value="">Select a team member</option>
-              @for (member of teamForSelectedProject(); track member.id) {
-                <option [value]="member.id">{{ member.name }}</option>
-              }
-            </select>
-          </label>
-          <label
-            >Priority
-            <select [(ngModel)]="form.priority">
-              <option value="low">Low</option>
-              <option value="medium">Medium</option>
-              <option value="high">High</option>
-            </select>
-          </label>
-          <label
-            >Due date <input type="date" [(ngModel)]="form.dueDate"
-              [min]="tomorrow"
-          /></label>
-          <label>Due time <small>(optional)</small>
-            <input type="time" [(ngModel)]="form.dueTime" />
-          </label>
-          <div class="modal-actions">
-            <button type="button" class="cancel" (click)="closeCreate()">
-              Cancel
+      <dialog appModal class="modal task-create-modal" (dismissed)="closeCreate()"
+        role="dialog" aria-modal="true" aria-labelledby="task-create-title">
+        <div class="modal-shell">
+          <header class="modal-head">
+            <div class="modal-heading">
+              <h2 id="task-create-title">Create task</h2>
+              <p class="modal-sub">Assign work with a clear owner, priority and deadline.</p>
+            </div>
+            <button class="modal-close" type="button" (click)="closeCreate()" aria-label="Close create task">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18 18 6M6 6l12 12" /></svg>
             </button>
-            <button type="button" class="save" (click)="create()">
-              Create task
-            </button>
+          </header>
+          <div class="modal-body modal-grid task-create-body">
+            @if (actionError()) { <div class="action-error" role="alert">{{ actionError() }}</div> }
+            <label class="task-title-field">Task title
+              <input [(ngModel)]="form.title" placeholder="What needs to be done?" autofocus />
+            </label>
+            <label class="task-project-field">Project
+              <select [(ngModel)]="form.projectId" (ngModelChange)="selectProject($event)">
+                <option value="">Select a project</option>
+                @for (project of data.projects(); track project.id) {
+                  <option [value]="project.id">{{ project.title }}</option>
+                }
+              </select>
+            </label>
+            <label>Assignee
+              <select [(ngModel)]="form.assigneeId">
+                <option value="">Select a team member</option>
+                @for (member of teamForSelectedProject(); track member.id) {
+                  <option [value]="member.id">{{ member.name }}</option>
+                }
+              </select>
+            </label>
+            <label>Priority
+              <select [(ngModel)]="form.priority">
+                <option value="low">Low</option>
+                <option value="medium">Medium</option>
+                <option value="high">High</option>
+              </select>
+            </label>
+            <label>Due date
+              <input type="date" [(ngModel)]="form.dueDate" [min]="tomorrow" />
+            </label>
+            <label>Due time <small>(optional)</small>
+              <input type="time" [(ngModel)]="form.dueTime" />
+            </label>
           </div>
+          <footer class="modal-actions">
+            <button type="button" class="btn-ghost cancel" (click)="closeCreate()">Cancel</button>
+            <button type="button" class="btn-primary save" (click)="create()">Create task</button>
+          </footer>
+        </div>
       </dialog>
     }
 
     @if (adjustTask(); as task) {
-      <div class="modal-backdrop" (click)="closeAdjust()">
-        <div class="modal" (click)="$event.stopPropagation()">
-          <h2>Adjust task</h2>
-          <p class="modal-sub">{{ task.title }} · {{ projectTitle(task.projectId) }}</p>
-          <label>Priority
-            <select [(ngModel)]="adjustForm.priority">
-              <option value="low">Low</option>
-              <option value="medium">Medium</option>
-              <option value="high">High</option>
-            </select>
-          </label>
-          <label>Due date
-            <input type="date" [(ngModel)]="adjustForm.dueDate" [min]="tomorrow" />
-          </label>
-          @if (canManageTasks()) {
-            <label>Due time <small>(optional)</small>
-              <input type="time" [(ngModel)]="adjustForm.dueTime" />
+      <dialog appModal class="modal modal-sm adjust-modal" (dismissed)="closeAdjust()"
+        role="dialog" aria-modal="true" aria-labelledby="adjust-task-title">
+        <div class="modal-shell">
+          <header class="modal-head">
+            <div class="modal-heading">
+              <h2 id="adjust-task-title">Adjust task</h2>
+              <p class="modal-sub">{{ task.title }} · {{ projectTitle(task.projectId) }}</p>
+            </div>
+            <button class="modal-close" type="button" (click)="closeAdjust()" aria-label="Close adjust task">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18 18 6M6 6l12 12" /></svg>
+            </button>
+          </header>
+          <div class="modal-body adjust-body">
+            <label>Priority
+              <select [(ngModel)]="adjustForm.priority">
+                <option value="low">Low</option>
+                <option value="medium">Medium</option>
+                <option value="high">High</option>
+              </select>
             </label>
-          }
-          @if (adjustError()) { <div class="action-error">{{ adjustError() }}</div> }
-          <div class="modal-actions">
-            <button type="button" class="cancel" (click)="closeAdjust()">Cancel</button>
-            <button type="button" class="save" (click)="saveAdjust()">Save changes</button>
+            <label>Due date
+              <input type="date" [(ngModel)]="adjustForm.dueDate" [min]="tomorrow" />
+            </label>
+            @if (canManageTasks()) {
+              <label>Due time <small>(optional)</small>
+                <input type="time" [(ngModel)]="adjustForm.dueTime" />
+              </label>
+            }
+            @if (adjustError()) { <div class="action-error" role="alert">{{ adjustError() }}</div> }
           </div>
+          <footer class="modal-actions">
+            <button type="button" class="btn-ghost cancel" (click)="closeAdjust()">Cancel</button>
+            <button type="button" class="btn-primary save" (click)="saveAdjust()">Save changes</button>
+          </footer>
         </div>
-      </div>
+      </dialog>
     }
 
     @if (reviewTask(); as task) {
-      <div class="modal-backdrop" (click)="closeReview()">
-        <div class="modal review-modal" (click)="$event.stopPropagation()">
-          <h2>Task feedback</h2>
-          <p class="modal-sub">{{ task.title }} · due {{ formatDue(task.dueDate, task.dueTime) }}</p>
-          <div class="comment-list">
-            @for (comment of commentsFor(task.id); track comment.id) {
-              <article class="comment">
-                <header>
-                  <strong>{{ comment.authorName }}</strong>
-                  <span>{{ roleLabel(comment.authorRole) }} · {{ shortTime(comment.createdAt) }}</span>
-                </header>
-                <p>{{ comment.body }}</p>
-              </article>
-            } @empty {
-              <p class="comment-empty">No feedback on this task yet.</p>
-            }
-          </div>
+      <dialog appModal class="modal review-modal" [modalDismissible]="!reviewingSubmission()"
+        (dismissed)="closeReview()" role="dialog" aria-modal="true" aria-labelledby="task-review-title">
+        <div class="modal-shell">
+          <header class="modal-head">
+            <div class="modal-heading">
+              <h2 id="task-review-title">Task feedback</h2>
+              <p class="modal-sub">{{ task.title }} · due {{ formatDue(task.dueDate, task.dueTime) }}</p>
+            </div>
+            <button class="modal-close" type="button" (click)="closeReview()" [disabled]="reviewingSubmission()" aria-label="Close task feedback">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18 18 6M6 6l12 12" /></svg>
+            </button>
+          </header>
+          <div class="modal-body review-body">
+            <div class="comment-list">
+              @for (comment of commentsFor(task.id); track comment.id) {
+                <article class="comment">
+                  <header>
+                    <strong>{{ comment.authorName }}</strong>
+                    <span>{{ roleLabel(comment.authorRole) }} · {{ shortTime(comment.createdAt) }}</span>
+                  </header>
+                  <p>{{ comment.body }}</p>
+                </article>
+              } @empty {
+                <p class="comment-empty">No feedback on this task yet.</p>
+              }
+            </div>
             @if (task.reviewComment) {
               <div class="review-decision">
                 <strong>Adviser decision: {{ task.submissionStatus?.replace('_', ' ') }}</strong>
@@ -190,61 +209,71 @@ const PRIORITY_RANK: Record<Task['priority'], number> = { high: 0, medium: 1, lo
                 }
                 @if (task.submittedAt) { <small>Submitted {{ shortTime(task.submittedAt) }}</small> }
                 <label>Review comment
-                  <textarea [(ngModel)]="commentDraft" maxlength="2000"
+                  <textarea [(ngModel)]="commentDraft" maxlength="2000" [disabled]="reviewingSubmission()"
                     placeholder="Explain your decision or give revision guidance..."></textarea>
                 </label>
-                @if (submissionError()) { <div class="action-error">{{ submissionError() }}</div> }
+                @if (submissionError()) { <div class="action-error" role="alert">{{ submissionError() }}</div> }
               </section>
             } @else if (canReviewTask(task)) {
-            @if (reviewOpen(task)) {
-              <textarea
-                [(ngModel)]="commentDraft"
-                maxlength="2000"
-                placeholder="Leave guidance for this task..."
-              ></textarea>
-              @if (commentError()) { <div class="action-error">{{ commentError() }}</div> }
-            } @else {
-              <p class="closed-note">Review closed — this task is past its due date.</p>
+              @if (reviewOpen(task)) {
+                <label>Review comment
+                  <textarea [(ngModel)]="commentDraft" maxlength="2000"
+                    placeholder="Leave guidance for this task..."></textarea>
+                </label>
+                @if (commentError()) { <div class="action-error" role="alert">{{ commentError() }}</div> }
+              } @else {
+                <p class="closed-note">Review closed — this task is past its due date.</p>
+              }
             }
-          }
-          <div class="modal-actions">
-            <button type="button" class="cancel" (click)="closeReview()">Close</button>
+          </div>
+          <footer class="modal-actions">
+            <button type="button" class="btn-ghost cancel" (click)="closeReview()" [disabled]="reviewingSubmission()">Close</button>
             @if (task.submissionStatus === 'pending' && auth.hasRole('adviser')) {
-              <button type="button" class="cancel danger-action" [disabled]="reviewingSubmission()" (click)="reviewSubmission(task.id, 'rejected')">Reject</button>
-              <button type="button" class="cancel" [disabled]="reviewingSubmission()" (click)="reviewSubmission(task.id, 'revision_requested')">Request revision</button>
-              <button type="button" class="save" [disabled]="reviewingSubmission()" (click)="reviewSubmission(task.id, 'approved')">
+              <button type="button" class="btn-ghost btn-danger-outline" [disabled]="reviewingSubmission()" (click)="reviewSubmission(task.id, 'rejected')">Reject</button>
+              <button type="button" class="btn-ghost cancel" [disabled]="reviewingSubmission()" (click)="reviewSubmission(task.id, 'revision_requested')">Request revision</button>
+              <button type="button" class="btn-primary save" [disabled]="reviewingSubmission()" (click)="reviewSubmission(task.id, 'approved')">
                 {{ reviewingSubmission() ? 'Saving…' : 'Approve' }}
               </button>
             } @else if (canReviewTask(task) && reviewOpen(task)) {
-              <button type="button" class="save" (click)="submitComment(task.id)">Post comment</button>
+              <button type="button" class="btn-primary save" (click)="submitComment(task.id)">Post comment</button>
             }
-          </div>
+          </footer>
         </div>
-      </div>
+      </dialog>
     }
 
     @if (submissionTask(); as task) {
-      <div class="modal-backdrop" (click)="closeSubmission()">
-        <div class="modal submission-modal" (click)="$event.stopPropagation()">
-          <h2>Submit for adviser review</h2>
-          <p class="modal-sub">{{ task.title }} · {{ projectTitle(task.projectId) }}</p>
-          <p class="submission-guidance">Attach the finished work. Your adviser will approve it, request revisions, or reject it with feedback.</p>
-          <label>Submission file
-            <input type="file" (change)="selectSubmissionFile($event)" />
-          </label>
-          @if (submissionFileToUpload(); as file) {
-            <p class="selected-file">{{ file.name }} · {{ fileSize(file.size) }}</p>
-          }
-          @if (submissionError()) { <div class="action-error">{{ submissionError() }}</div> }
-          <div class="modal-actions">
-            <button type="button" class="cancel" (click)="closeSubmission()">Cancel</button>
-            <button type="button" class="save" [disabled]="!submissionFileToUpload() || submittingTask()"
+      <dialog appModal class="modal submission-modal" [modalDismissible]="!submittingTask()"
+        (dismissed)="closeSubmission()" role="dialog" aria-modal="true" aria-labelledby="submission-title">
+        <div class="modal-shell">
+          <header class="modal-head">
+            <div class="modal-heading">
+              <h2 id="submission-title">Submit for adviser review</h2>
+              <p class="modal-sub">{{ task.title }} · {{ projectTitle(task.projectId) }}</p>
+            </div>
+            <button class="modal-close" type="button" (click)="closeSubmission()" [disabled]="submittingTask()" aria-label="Close submission">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18 18 6M6 6l12 12" /></svg>
+            </button>
+          </header>
+          <div class="modal-body submission-body">
+            <p class="submission-guidance">Attach the finished work. Your adviser will approve it, request revisions, or reject it with feedback.</p>
+            <label>Submission file
+              <input type="file" (change)="selectSubmissionFile($event)" [disabled]="submittingTask()" />
+            </label>
+            @if (submissionFileToUpload(); as file) {
+              <p class="selected-file">{{ file.name }} · {{ fileSize(file.size) }}</p>
+            }
+            @if (submissionError()) { <div class="action-error" role="alert">{{ submissionError() }}</div> }
+          </div>
+          <footer class="modal-actions">
+            <button type="button" class="btn-ghost cancel" [disabled]="submittingTask()" (click)="closeSubmission()">Cancel</button>
+            <button type="button" class="btn-primary save" [disabled]="!submissionFileToUpload() || submittingTask()"
               (click)="submitForReview(task)">
               {{ submittingTask() ? 'Submitting…' : 'Submit for review' }}
             </button>
-          </div>
+          </footer>
         </div>
-      </div>
+      </dialog>
     }
 
     <div class="task-table">
@@ -442,82 +471,43 @@ const PRIORITY_RANK: Record<Task['priority'], number> = { high: 0, medium: 1, lo
         cursor: pointer;
       }
       .review-filter.active { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
-      .modal-backdrop {
-        position: fixed;
-        inset: 0;
-        z-index: 60;
-        background: rgba(15, 23, 42, 0.48);
-        display: grid;
-        place-items: center;
-      }
-      .modal {
-        width: min(460px, 92vw);
-        background: var(--surface);
-        border-radius: 16px;
-        padding: 1.35rem;
-        display: flex;
-        flex-direction: column;
-        gap: 0.75rem;
-        box-shadow: 0 20px 60px rgba(15, 23, 42, 0.24);
-      }
       .task-create-modal {
-        display:grid;
-        grid-template-columns:repeat(2,minmax(0,1fr));
-        align-content:start;
-        gap:.65rem 1rem;
-        width:min(900px,calc(100vw - 2rem));
-        max-height:calc(100dvh - 2rem);
-        margin:auto;
-        border:0;
-        overflow-y:auto;
+        --modal-width: 900px;
+        --modal-max-height: 46rem;
       }
-      .task-create-modal::backdrop {
-        background:rgba(15,23,42,.55);
-        backdrop-filter:blur(3px);
+      .task-create-body {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: .8rem 1rem;
       }
-      .task-create-modal > h2,
-      .task-create-modal > .action-error,
-      .task-create-modal > .task-title-field,
-      .task-create-modal > .modal-actions { grid-column:1 / -1; }
-      .modal h2 {
-        margin: 0 0 0.25rem;
-      }
-      .modal label {
-        display: flex;
-        flex-direction: column;
-        gap: 0.3rem;
+      .task-create-body > .action-error,
+      .task-create-body > .task-title-field,
+      .task-create-body > .task-project-field { grid-column: 1 / -1; }
+      .submission-guidance {
+        margin: 0;
+        padding: .7rem .85rem;
+        border: 1px solid var(--blue-border);
+        border-left: 3px solid var(--accent);
+        border-radius: 10px;
+        background: var(--accent-soft);
         color: var(--ink-soft);
-        font-size: 0.82rem;
-        font-weight: 700;
+        font-size: .78rem;
+        line-height: 1.5;
       }
-      .modal input,
-      .modal select {
-        height: 42px;
-        border: 1px solid var(--border);
-        border-radius: 9px;
-        padding: 0.5rem 0.65rem;
-      }
-      .modal-actions {
+      .selected-file {
         display: flex;
-        justify-content: flex-end;
-        gap: 0.5rem;
-        margin-top: 0.25rem;
+        align-items: center;
+        gap: .45rem;
+        margin: 0;
+        padding: .55rem .7rem;
+        border: 1px solid var(--green-border);
+        border-radius: 10px;
+        background: var(--green-soft);
+        color: var(--green);
+        font-size: .78rem;
+        font-weight: 600;
+        line-height: 1.45;
+        overflow-wrap: anywhere;
       }
-      .modal-actions button {
-        border-radius: 8px;
-        padding: 0.55rem 0.8rem;
-        cursor: pointer;
-      }
-      .modal-actions button:disabled { opacity: .55; cursor: not-allowed; }
-      .cancel {
-        border: 1px solid var(--border);
-        background: var(--surface);
-        color: var(--ink-soft);
-      }
-      .danger-action { border-color: var(--danger-soft); color: var(--danger); }
-      .submission-modal { max-height: min(36rem, calc(100dvh - 2rem)); overflow-y: auto; }
-      .submission-guidance,.selected-file { margin: 0; color: var(--muted); font-size: .78rem; line-height: 1.5; }
-      .selected-file { padding: .5rem .65rem; border: 1px solid var(--border); border-radius: 7px; color: var(--ink-soft); overflow-wrap: anywhere; }
       .submission-waiting { align-self: center; color: var(--muted); font: 600 .55rem var(--font-mono); text-transform: uppercase; }
       .task-table {
         background: var(--surface);
@@ -685,119 +675,141 @@ const PRIORITY_RANK: Record<Task['priority'], number> = { high: 0, medium: 1, lo
       }
       .actions button.ghost:hover { border-color:var(--accent); color:var(--accent); }
       
-      .modal-sub { margin:-.35rem 0 0; color:var(--muted); font-size:.78rem; }
-      .review-modal { width:min(520px, 94vw); }
+      .review-modal {
+        --modal-width: 720px;
+        --modal-max-height: 48rem;
+      }
       .comment-list {
-        display:flex; flex-direction:column; gap:.55rem;
-        max-height:280px; overflow-y:auto; padding-right:.15rem;
+        display: flex;
+        flex-direction: column;
+        gap: .55rem;
       }
-      .comment { padding:.6rem .7rem; border:1px solid var(--border); border-radius:10px; background:var(--surface-2); }
-      .comment header { display:flex; align-items:baseline; justify-content:space-between; gap:.5rem; }
-      .comment header strong { font-size:.78rem; color:var(--text); }
-      .comment header span { font-size:.68rem; color:var(--muted); text-transform:capitalize; }
-      .comment p { margin:.3rem 0 0; font-size:.8rem; color:var(--ink-soft); line-height:1.45; white-space:pre-wrap; }
-      .comment-empty { margin:0; padding:.85rem 0; color:var(--muted); font-size:.8rem; text-align:center; }
-      .closed-note { margin:0; padding:.6rem .7rem; border-radius:8px; background:var(--danger-soft); color:var(--danger); font-size:.78rem; }
-      .review-modal textarea {
-        width:100%; min-height:76px; resize:vertical;
-        border:1px solid var(--border); border-radius:9px; padding:.55rem .65rem;
-        font:inherit; font-size:.82rem; color:var(--ink-soft);
+      .comment {
+        padding: .65rem .75rem;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        background: var(--surface-soft);
       }
-      .submission-review { display:grid; gap:.55rem; }
-      .submission-review h3 { margin:0; color:var(--ink-soft); font-size:.82rem; }
-      .submission-review small { color:var(--muted); font-size:.7rem; }
-      .submission-download { justify-self:start; border:1px solid var(--border); border-radius:7px; padding:.5rem .7rem; background:var(--surface-2); color:var(--accent); font-size:.78rem; font-weight:700; cursor:pointer; }
-      .submission-download:hover { border-color:var(--accent); }
-      .review-decision { padding:.65rem .75rem; border-left:3px solid var(--accent); background:var(--surface-2); }
-      .review-decision strong { color:var(--ink-soft); font-size:.75rem; text-transform:capitalize; }
-      .review-decision p { margin:.25rem 0 0; color:var(--muted); font-size:.78rem; white-space:pre-wrap; }
+      .comment header {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: .25rem .5rem;
+      }
+      .comment header strong { font-size: .78rem; color: var(--text); }
+      .comment header span { font-size: .68rem; color: var(--muted); text-transform: capitalize; }
+      .comment p { margin: .3rem 0 0; font-size: .8rem; color: var(--ink-soft); line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+      .comment-empty { margin: 0; padding: .85rem .75rem; border: 1px dashed var(--border); border-radius: 10px; color: var(--muted); font-size: .8rem; text-align: center; }
+      .closed-note {
+        margin: 0;
+        padding: .65rem .75rem;
+        border: 1px solid var(--amber-border);
+        border-left: 3px solid var(--amber);
+        border-radius: 10px;
+        background: var(--amber-soft);
+        color: var(--amber);
+        font-size: .78rem;
+      }
+      .submission-review {
+        display: grid;
+        gap: .6rem;
+        padding: .8rem .85rem;
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        background: var(--surface-soft);
+      }
+      .submission-review h3 { margin: 0; color: var(--text); font-size: .88rem; font-weight: 700; }
+      .submission-review small { color: var(--muted); font-size: .7rem; }
+      .submission-download {
+        justify-self: start;
+        display: inline-flex;
+        align-items: center;
+        gap: .4rem;
+        min-height: 38px;
+        padding: .5rem .8rem;
+        border: 1px solid var(--blue-border);
+        border-radius: 10px;
+        background: var(--blue-soft);
+        color: var(--accent);
+        font-size: .78rem;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      .submission-download:hover { border-color: var(--accent); }
+      .review-decision {
+        padding: .7rem .8rem;
+        border: 1px solid var(--border);
+        border-left: 3px solid var(--accent);
+        border-radius: 0 10px 10px 0;
+        background: var(--surface-soft);
+      }
+      .review-decision strong { color: var(--ink-soft); font-size: .75rem; text-transform: capitalize; }
+      .review-decision p { margin: .25rem 0 0; color: var(--muted); font-size: .78rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+      @media (max-width: 760px) {
+        .task-create-body { grid-template-columns: minmax(0, 1fr); gap: .75rem; }
+        .task-create-body > .action-error,
+        .task-create-body > .task-title-field,
+        .task-create-body > .task-project-field { grid-column: 1; }
+      }
 
       /* Narrow screens: each task becomes a small labelled card instead of a
          cramped six-column row. No horizontal scrolling. */
       @media (max-width: 820px) {
-        .task-create-modal {
-          width:min(620px,calc(100vw - 1rem));
-          max-height:calc(100dvh - 1rem);
-          grid-template-columns:1fr;
-          gap:.65rem;
-          padding:1rem;
-        }
-        .task-create-modal > h2,
-        .task-create-modal > .action-error,
-        .task-create-modal > .task-title-field,
-        .task-create-modal > .modal-actions { grid-column:1; }
         .toolbar { flex-direction: column; align-items: stretch; }
+        .toolbar .search-field { flex: 0 0 auto; width: 100%; }
         .toolbar select { width: 100%; min-width: 0; }
         .sort-note { display: none; }
         .count { align-self: flex-start; }
         .thead { display: none; }
         .trow {
-          grid-template-columns: 1fr;
-          gap: .32rem;
+          grid-template-columns: minmax(0, 1fr);
+          gap: .4rem;
           padding: .9rem 1rem;
           align-items: start;
         }
-        .trow > [data-label] {
-          display: grid;          align-items: center;
-          grid-template-columns: 5rem 1fr;
-          gap: 0.55rem;
-        }
-        .trow > [data-label]::before {
-          content: attr(data-label);
-          font-family: var(--font-mono);
-          font-size: .56rem;
-          letter-spacing: .14em;
-          text-transform: uppercase;
-          color: var(--muted);
-          align-self: end;
-          padding-bottom: 0.18rem;
-          text-align: left;
-        }
+        .trow > [data-label]::before { display: none; }
         .trow .title {
-          grid-column: 2;
           display: block;
-          font-size: .9rem;
+          font-size: .95rem;
+          font-weight: 700;
           white-space: normal;
           overflow: visible;
           text-align: left;
         }
-      .trow .muted {
-        grid-column: 2;
-        font-size: .82rem;
-        line-height: 1.4;
-        color: var(--muted);
-        text-align: left;
-      }
-        .trow .prio {
-          grid-column: 2;
-          justify-self: start;
+        .trow .muted {
+          display: block;
+          font-size: .8rem;
+          line-height: 1.4;
+          color: var(--muted);
           text-align: left;
         }
-      .trow .due {
-        grid-column: 2;
-        font-family: var(--font-mono);
-        font-size: .66rem;
-        letter-spacing: .03em;
-        color: var(--muted);
-        white-space: nowrap;
-        line-height: 1.5;
-        text-align: left;
-      }
-      .trow .status {
-        grid-column: 2;
-        justify-self: start;
-      }
-      .trow .actions {
-        grid-column: 2;
-        justify-content: flex-start;
-        align-items: center;
-      }
-        .trow .title::before,
-        .trow .muted::before,
-        .trow .prio::before,
-        .trow .due::before,
-        .trow .status::before,
-        .trow .actions::before { display: none; }
+        .trow .prio {
+          justify-self: start;
+          margin-top: .1rem;
+          text-align: left;
+        }
+        .trow .due {
+          display: block;
+          font-family: var(--font-mono);
+          font-size: .66rem;
+          letter-spacing: .03em;
+          color: var(--muted);
+          white-space: normal;
+          line-height: 1.5;
+          text-align: left;
+        }
+        .trow .status {
+          justify-self: start;
+          margin-top: .1rem;
+        }
+        .trow .actions {
+          justify-content: flex-start;
+          align-items: center;
+          gap: .45rem;
+          margin-top: .35rem;
+        }
       }
     `,
   ],
@@ -809,15 +821,6 @@ export class TasksComponent {
   private readonly router = inject(Router);
   tasks = this.data.tasks;
   showForm = signal(false);
-  private taskCreateElement?: HTMLDialogElement;
-
-  @ViewChild('taskCreateDialog')
-  set taskCreateDialog(dialog: ElementRef<HTMLDialogElement> | undefined) {
-    this.taskCreateElement = dialog?.nativeElement;
-    if (this.taskCreateElement && !this.taskCreateElement.open) {
-      this.taskCreateElement.showModal();
-    }
-  }
 
   search = '';
   statusFilter = 'all';
@@ -1097,27 +1100,8 @@ export class TasksComponent {
   }
 
   closeCreate(): void {
-    if (this.taskCreateElement?.open) {
-      this.taskCreateElement.close();
-    }
     this.showForm.set(false);
-  }
-
-  closeCreateOnBackdrop(event: MouseEvent, dialog: HTMLDialogElement): void {
-    // Ignore bubbled clicks from controls inside the dialog (keyboard activation
-    // reports clientX/clientY as 0,0, which would otherwise look "outside").
-    if (event.target !== dialog) return;
-    const bounds = dialog.getBoundingClientRect();
-    const clickedOutsideDialog = event.clientX < bounds.left
-      || event.clientX > bounds.right
-      || event.clientY < bounds.top
-      || event.clientY > bounds.bottom;
-    if (clickedOutsideDialog) this.closeCreate();
-  }
-
-  closeCreateOnCancel(event: Event): void {
-    event.preventDefault();
-    this.closeCreate();
+    this.actionError.set('');
   }
 
   selectProject(projectId: string): void {
@@ -1336,6 +1320,11 @@ export class TasksComponent {
     decision: Exclude<TaskSubmissionStatus, 'pending'>
   ): Promise<void> {
     if (this.reviewingSubmission()) return;
+    const comment = this.commentDraft.trim();
+    if (decision !== 'approved' && !comment) {
+      this.submissionError.set('Add a comment when requesting a revision or rejecting a submission.');
+      return;
+    }
     this.reviewingSubmission.set(true);
     this.submissionError.set('');
     try {

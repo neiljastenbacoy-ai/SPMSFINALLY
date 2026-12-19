@@ -1,17 +1,18 @@
-import { Component, computed, effect, ElementRef, inject, signal, ViewChild } from '@angular/core';
+import { Component, computed, effect, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { DataService } from '../../core/services/data.service';
 import { AuthService } from '../../core/services/auth.service';
+import { ModalDialogDirective } from '../../core/directives/modal-dialog.directive';
 import { Project, ProjectStatus, Task, TaskStatus, UserRole } from '../../core/models/models';
 import { formatTime } from '../../core/utils/date-time';
 
 @Component({
   selector: 'app-projects',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink],
+  imports: [CommonModule, FormsModule, RouterLink, ModalDialogDirective],
   template: `
     <div class="page-head">
       <div>
@@ -36,149 +37,169 @@ import { formatTime } from '../../core/utils/date-time';
     @if (data.projectsError()) { <div class="operation-error" role="alert">{{ data.projectsError() }}</div> }
 
     @if (showForm()) {
-      <dialog #projectFormDialog class="modal project-form-modal" role="dialog" aria-modal="true"
-        (click)="closeFormOnBackdrop($event, projectFormDialog)"
-        (cancel)="closeFormOnCancel($event)"
+      <dialog appModal class="modal project-form-modal" [modalDismissible]="!saving()"
+        (dismissed)="closeForm()" role="dialog" aria-modal="true"
         aria-labelledby="project-form-title">
-          <h2 id="project-form-title" class="form-title">{{ editingId() ? 'Edit Project' : 'Create Project' }}</h2>
-          @if (error()) { <div class="operation-error">{{ error() }}</div> }
-          <label class="project-title-field">Title <input [(ngModel)]="form.title" placeholder="Project title" /></label>
-          <label class="project-description-field">Description <textarea [(ngModel)]="form.description" rows="2"></textarea></label>
-          <div class="project-options project-basics">
-            <label>Deadline <input type="date" [(ngModel)]="form.deadline" [min]="today" /></label>
-            <label>Deadline time <small>(optional)</small><input type="time" [(ngModel)]="form.deadlineTime" /></label>
-            <label>Adviser
-              <select [(ngModel)]="form.adviserId">
-                <option value="">No adviser</option>
-                @for (adviser of advisers(); track adviser.id) {
-                  <option [value]="adviser.id">{{ adviser.name }}</option>
-                }
-              </select>
+        <div class="modal-shell">
+          <header class="modal-head">
+            <div class="modal-heading">
+              <h2 id="project-form-title">{{ editingId() ? 'Edit project' : 'Create project' }}</h2>
+              <p class="modal-sub">{{ editingId() ? 'Update the brief, deadline, team and progress.' : 'Set up a workspace with a clear brief, deadline and team.' }}</p>
+            </div>
+            <button class="modal-close" type="button" (click)="closeForm()" [disabled]="saving()" aria-label="Close project form">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18 18 6M6 6l12 12" /></svg>
+            </button>
+          </header>
+          <div class="modal-body modal-grid project-form-body">
+            @if (error()) { <div class="operation-error">{{ error() }}</div> }
+            <label class="project-title-field">Title
+              <input [(ngModel)]="form.title" placeholder="Project title" autofocus />
             </label>
-          </div>
-          <fieldset class="member-picker">
-            <legend>Project members</legend>
-            @for (member of eligibleMembers(); track member.id) {
-              <label>
-                <input
-                  type="checkbox"
-                  [checked]="form.memberIds.includes(member.id)"
-                  [disabled]="member.id === auth.user()?.id"
-                  (change)="toggleMember(member.id, $event)"
-                />
-                <span>{{ member.name }} <small>{{ member.role.replace('_', ' ') }}</small></span>
-              </label>
-            }
-          </fieldset>
-          @if (editingId()) {
-            <div class="project-options">
-              <label>Status
-                <select [(ngModel)]="form.status">
-                  <option value="ongoing">In progress</option>
-                  <option value="on_hold">On hold</option>
-                  <option value="completed">Completed</option>
+            <label class="project-description-field">Description
+              <textarea [(ngModel)]="form.description" rows="3" placeholder="What is this project about?"></textarea>
+            </label>
+            <div class="project-options project-basics">
+              <label>Deadline <input type="date" [(ngModel)]="form.deadline" [min]="today" /></label>
+              <label>Deadline time <small>(optional)</small><input type="time" [(ngModel)]="form.deadlineTime" /></label>
+              <label>Adviser
+                <select [(ngModel)]="form.adviserId">
+                  <option value="">No adviser</option>
+                  @for (adviser of advisers(); track adviser.id) {
+                    <option [value]="adviser.id">{{ adviser.name }}</option>
+                  }
                 </select>
               </label>
-              <label>Progress <input type="range" min="0" max="100" [(ngModel)]="form.progress" /></label>
             </div>
-          }
-          <div class="modal-actions project-form-actions">
+            <fieldset class="member-picker">
+              <legend>Project members</legend>
+              @for (member of eligibleMembers(); track member.id) {
+                <label>
+                  <input
+                    type="checkbox"
+                    [checked]="form.memberIds.includes(member.id)"
+                    [disabled]="member.id === auth.user()?.id"
+                    (change)="toggleMember(member.id, $event)"
+                  />
+                  <span>{{ member.name }} <small>{{ member.role.replace('_', ' ') }}</small></span>
+                </label>
+              }
+            </fieldset>
+            @if (editingId()) {
+              <div class="project-options project-status-fields">
+                <label>Status
+                  <select [(ngModel)]="form.status">
+                    <option value="ongoing">In progress</option>
+                    <option value="on_hold">On hold</option>
+                    <option value="completed">Completed</option>
+                  </select>
+                </label>
+                <label>Progress <input type="range" min="0" max="100" [(ngModel)]="form.progress" /></label>
+              </div>
+            }
+          </div>
+          <footer class="modal-actions project-form-actions">
             <button class="btn-ghost" type="button" [disabled]="saving()" (click)="closeForm()">Cancel</button>
             <button class="btn-primary" type="button" [disabled]="saving()" [attr.aria-busy]="saving()"
-              (click)="editingId() ? saveEdit() : create()">{{ saving() ? (editingId() ? 'Saving…' : 'Creating…') : (editingId() ? 'Save Changes' : 'Create') }}</button>
-          </div>
+              (click)="editingId() ? saveEdit() : create()">{{ saving() ? (editingId() ? 'Saving…' : 'Creating…') : (editingId() ? 'Save changes' : 'Create project') }}</button>
+          </footer>
+        </div>
       </dialog>
     }
 
     @if (viewing(); as project) {
-      <dialog #projectViewDialog class="modal project-view" role="dialog" aria-modal="true"
-        (click)="closeViewOnBackdrop($event, projectViewDialog)"
-        (cancel)="closeViewOnCancel($event)"
-        aria-labelledby="project-view-title">
-          <header class="view-head">
-            <div class="view-heading">
+      <dialog appModal class="modal project-view" (dismissed)="closeView()"
+        role="dialog" aria-modal="true" aria-labelledby="project-view-title">
+        <div class="modal-shell">
+          <header class="modal-head project-view-head">
+            <div class="modal-heading view-heading">
               <span class="badge" [class]="project.status">{{ statusLabel(project.status) }}</span>
               <h2 id="project-view-title">{{ project.title }}</h2>
-              <p>{{ project.description || 'No description recorded for this project.' }}</p>
+              <p class="modal-sub">{{ project.description || 'No description recorded for this project.' }}</p>
             </div>
-            <button class="view-close" type="button" (click)="closeView()" aria-label="Close project details">×</button>
+            <button class="modal-close" type="button" (click)="closeView()" aria-label="Close project details">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18 18 6M6 6l12 12" /></svg>
+            </button>
           </header>
 
-          <div class="view-facts">
-            <div><span>Progress</span><strong>{{ project.progress }}%</strong></div>
-            <div><span>Deadline</span><strong>{{ project.deadline ? formatDate(project.deadline, project.deadlineTime) : 'Not set' }}</strong></div>
-            <div><span>Team</span><strong>{{ participantIdsOf(project).length }}</strong></div>
-          </div>
-          <div class="view-progress"><div class="track"><div class="fill" [style.width.%]="project.progress"></div></div></div>
+          <div class="modal-body modal-grid project-view-body">
+            <div class="view-facts">
+              <div><span>Progress</span><strong>{{ project.progress }}%</strong></div>
+              <div><span>Deadline</span><strong>{{ project.deadline ? formatDate(project.deadline, project.deadlineTime) : 'Not set' }}</strong></div>
+              <div><span>Team</span><strong>{{ participantIdsOf(project).length }}</strong></div>
+            </div>
+            <div class="view-progress"><div class="track"><div class="fill" [style.width.%]="project.progress"></div></div></div>
 
-          <div class="view-team">
-            <section class="view-section">
-              <h3>Leadership</h3>
-              <ul class="people">
-                <li>
-                  <span class="avatar">{{ initialsOf(project.leaderId) }}</span>
-                  <div><strong>{{ personName(project.leaderId) }}</strong><small>Project leader</small></div>
-                </li>
-                <li>
-                  @if (project.adviserId) {
-                    <span class="avatar">{{ initialsOf(project.adviserId) }}</span>
-                    <div><strong>{{ personName(project.adviserId) }}</strong><small>Adviser</small></div>
-                  } @else {
-                    <span class="avatar avatar-empty">–</span>
-                    <div><strong>No adviser assigned</strong><small>Ask the project leader to assign one</small></div>
-                  }
-                </li>
-              </ul>
-            </section>
+            <div class="view-columns">
+              <div class="view-team">
+                <section class="view-section">
+                  <h3>Leadership</h3>
+                  <ul class="people">
+                    <li>
+                      <span class="avatar">{{ initialsOf(project.leaderId) }}</span>
+                      <div><strong>{{ personName(project.leaderId) }}</strong><small>Project leader</small></div>
+                    </li>
+                    <li>
+                      @if (project.adviserId) {
+                        <span class="avatar">{{ initialsOf(project.adviserId) }}</span>
+                        <div><strong>{{ personName(project.adviserId) }}</strong><small>Adviser</small></div>
+                      } @else {
+                        <span class="avatar avatar-empty">–</span>
+                        <div><strong>No adviser assigned</strong><small>Ask the project leader to assign one</small></div>
+                      }
+                    </li>
+                  </ul>
+                </section>
 
-            <section class="view-section">
-              <h3>Members <span class="section-count">{{ memberIdsOf(project).length }}</span></h3>
-              <ul class="people">
-                @for (id of memberIdsOf(project); track id) {
-                  <li>
-                    <span class="avatar">{{ initialsOf(id) }}</span>
-                    <div>
-                      <strong>{{ personName(id) }}{{ id === auth.user()?.id ? ' · you' : '' }}</strong>
-                      <small>{{ personRole(id) }}</small>
-                    </div>
-                  </li>
-                } @empty {
-                  <li class="people-empty">No student members have been added yet.</li>
+                <section class="view-section">
+                  <h3>Members <span class="section-count">{{ memberIdsOf(project).length }}</span></h3>
+                  <ul class="people">
+                    @for (id of memberIdsOf(project); track id) {
+                      <li>
+                        <span class="avatar">{{ initialsOf(id) }}</span>
+                        <div>
+                          <strong>{{ personName(id) }}{{ id === auth.user()?.id ? ' · you' : '' }}</strong>
+                          <small>{{ personRole(id) }}</small>
+                        </div>
+                      </li>
+                    } @empty {
+                      <li class="people-empty">No student members have been added yet.</li>
+                    }
+                  </ul>
+                </section>
+              </div>
+
+              <section class="view-section tasks-section">
+                <h3>{{ auth.hasRole('student') ? 'Your tasks in this project' : 'Tasks on this project' }}</h3>
+                @if (projectTasks(project.id).length) {
+                  <ul class="view-tasks">
+                    @for (task of projectTasks(project.id); track task.id) {
+                      <li>
+                        <span class="status" [class]="task.status">{{ taskStatusLabel(task.status) }}</span>
+                        <a class="task-title" [routerLink]="['/tasks']"
+                          [queryParams]="{ projectId: project.id, taskId: task.id }">{{ task.title }}</a>
+                        <span class="task-due">{{ formatDate(task.dueDate, task.dueTime) }}</span>
+                      </li>
+                    }
+                  </ul>
+                } @else {
+                  <p class="view-note">No tasks are assigned to this project yet.</p>
                 }
-              </ul>
-            </section>
-          </div>
+                <a class="project-flow-link" [routerLink]="['/tasks']"
+                  [queryParams]="{ projectId: project.id }">Open all project tasks →</a>
+              </section>
+            </div>
 
-          <section class="view-section tasks-section">
-            <h3>{{ auth.hasRole('student') ? 'Your tasks in this project' : 'Tasks on this project' }}</h3>
-            @if (projectTasks(project.id).length) {
-              <ul class="view-tasks">
-                @for (task of projectTasks(project.id); track task.id) {
-                  <li>
-                    <span class="status" [class]="task.status">{{ taskStatusLabel(task.status) }}</span>
-                    <a class="task-title" [routerLink]="['/tasks']"
-                      [queryParams]="{ projectId: project.id, taskId: task.id }">{{ task.title }}</a>
-                    <span class="task-due">{{ formatDate(task.dueDate, task.dueTime) }}</span>
-                  </li>
+            @if (project.feedback?.length) {
+              <section class="view-section feedback-section">
+                <h3>Adviser feedback</h3>
+                @for (note of project.feedback; track $index) {
+                  <p class="view-note">{{ note }}</p>
                 }
-              </ul>
-            } @else {
-              <p class="view-note">No tasks are assigned to this project yet.</p>
+              </section>
             }
-            <a class="project-flow-link" [routerLink]="['/tasks']"
-              [queryParams]="{ projectId: project.id }">Open all project tasks →</a>
-          </section>
+          </div>
 
-          @if (project.feedback?.length) {
-            <section class="view-section feedback-section">
-              <h3>Adviser feedback</h3>
-              @for (note of project.feedback; track $index) {
-                <p class="view-note">{{ note }}</p>
-              }
-            </section>
-          }
-
-          <div class="modal-actions">
+          <footer class="modal-actions">
             <a class="btn-ghost" [routerLink]="['/deadlines']"
               [queryParams]="{ projectId: project.id }">Calendar &amp; Deadlines</a>
             @if (auth.hasRole('student', 'project_leader', 'adviser')) {
@@ -191,8 +212,37 @@ import { formatTime } from '../../core/utils/date-time';
               <button type="button" class="btn-ghost" (click)="openEdit(project); closeView()">Edit project</button>
             }
             <button type="button" class="btn-primary" (click)="closeView()">Close</button>
+          </footer>
+        </div>
+      </dialog>
+    }
+
+    @if (deleteTarget(); as project) {
+      <dialog appModal class="modal modal-sm confirm-modal delete-project-modal"
+        [modalDismissible]="!deleting()" (dismissed)="cancelDelete()"
+        role="dialog" aria-modal="true" aria-labelledby="delete-project-title">
+        <div class="modal-shell">
+          <header class="modal-head">
+            <div class="modal-heading">
+              <h2 id="delete-project-title">Delete project</h2>
+              <p class="modal-sub">{{ project.title }}</p>
+            </div>
+            <button class="modal-close" type="button" (click)="cancelDelete()" [disabled]="deleting()" aria-label="Close delete project">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18 18 6M6 6l12 12" /></svg>
+            </button>
+          </header>
+          <div class="modal-body">
+            <p class="modal-warn">Deleting this project permanently removes its tasks, shared files, comments, and activity history. This cannot be undone.</p>
+            @if (deleteError()) { <div class="operation-error" role="alert">{{ deleteError() }}</div> }
           </div>
-        </dialog>
+          <footer class="modal-actions">
+            <button type="button" class="btn-ghost cancel" (click)="cancelDelete()" [disabled]="deleting()">Cancel</button>
+            <button type="button" class="btn-danger danger" (click)="deleteProject()" [disabled]="deleting()">
+              {{ deleting() ? 'Deleting…' : 'Delete project' }}
+            </button>
+          </footer>
+        </div>
+      </dialog>
     }
 
     <div class="project-grid">
@@ -227,7 +277,7 @@ import { formatTime } from '../../core/utils/date-time';
             @if (canManage(p)) {
               <div class="card-actions">
                 <button type="button" (click)="openEdit(p); $event.stopPropagation()">Edit</button>
-                <button type="button" class="danger" (click)="deleteProject(p.id); $event.stopPropagation()">Delete</button>
+                <button type="button" class="danger" (click)="askDelete(p); $event.stopPropagation()">Delete</button>
               </div>
             }
             <div class="card-open">
@@ -306,54 +356,36 @@ import { formatTime } from '../../core/utils/date-time';
       text-transform: uppercase;
       color: var(--accent);
     }
-    .modal.project-view {
+    .project-view {
+      --modal-width: 940px;
+      --modal-max-height: 48rem;
+    }
+    .view-heading .badge {
+      justify-self: start;
+      margin: 0 0 .15rem;
+      padding: .22rem .6rem;
+      border: 1px solid transparent;
+    }
+    .view-heading h2 { font-size: clamp(1.25rem, 2.2vw, 1.5rem); }
+    .view-heading .modal-sub { max-width: 68ch; font-size: .84rem; line-height: 1.5; }
+    .project-view-body { gap: .9rem; }
+    .view-columns {
       display: grid;
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      grid-template-columns: minmax(0, 1.08fr) minmax(0, .92fr);
+      align-items: start;
+      gap: 1rem;
+      min-width: 0;
+    }
+    .view-team {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
       align-content: start;
-      width: min(920px, calc(100vw - 2rem));
-      max-height: min(42rem, calc(100dvh - 2rem));
-      margin: auto;
-      border: 0;
-      gap: .65rem 1rem;
+      gap: .8rem;
+      min-width: 0;
     }
-    .project-view > .view-head,
-    .project-view > .view-facts,
-    .project-view > .view-progress,
-    .project-view > .modal-actions { grid-column: 1 / -1; }
-    .view-team { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; gap: .75rem; min-width: 0; }
-    .tasks-section { grid-column: 2; grid-row: 4; align-content: start; }
-    .feedback-section { grid-column: 1 / -1; }
-    .project-view::backdrop {
-      background: rgba(15, 23, 42, .55);
-      backdrop-filter: blur(3px);
-    }
-    .view-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; }
-    .view-heading { min-width: 0; }
-    .view-head h2 {
-      margin: .45rem 0 .35rem;
-      font-family: var(--font-display);
-      font-size: 1.45rem;
-      font-weight: 500;
-      letter-spacing: -.03em;
-      line-height: 1.1;
-    }
-    .view-head p { margin: 0; color: var(--muted); font-size: .84rem; line-height: 1.5; }
-    .view-close {
-      flex: 0 0 28px;
-      width: 28px;
-      height: 28px;
-      display: grid;
-      place-items: center;
-      border: 1px solid var(--border);
-      border-radius: 2px;
-      background: var(--surface);
-      color: var(--muted);
-      font-size: 1rem;
-      line-height: 1;
-      cursor: pointer;
-    }
-    .view-close:hover { border-color: var(--accent); color: var(--accent); }
-    .view-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; }
+    .tasks-section,
+    .feedback-section { align-content: start; min-width: 0; }
+    .view-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .55rem; }
     .view-facts div {
       display: grid;
       gap: .12rem;
@@ -488,136 +520,105 @@ import { formatTime } from '../../core/utils/date-time';
     .card-actions { display:flex; justify-content:flex-end; gap:.45rem; margin-top:.75rem; }
     .card-actions button { border:1px solid var(--border); background: var(--surface); color:var(--ink-soft); border-radius:8px; padding:.38rem .65rem; font-size:.75rem; cursor:pointer; }
     .card-actions .danger { color:var(--danger); border-color:var(--danger-soft); }
-    .modal {
-      background: var(--surface);
-      border-radius: 16px;
-      padding: 1.1rem 1.25rem;
-      width: min(460px, calc(100vw - 2rem));
-      max-height: min(38rem, calc(100vh - 8rem));
-      max-height: min(38rem, calc(100dvh - 8rem));
-      overflow-x: hidden;
-      overflow-y: auto;
-      overscroll-behavior: contain;
-      box-sizing: border-box;
-      display: flex;
-      flex-direction: column;
-      gap: 0.6rem;
-    }
     .project-form-modal {
-      display:grid;
-      grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);
-      align-content:start;
-      gap:.65rem 1rem;
-      width:min(960px,calc(100vw - 2rem));
-      max-height:calc(100dvh - 2rem);
-      margin:auto;
-      border:0;
-      overflow-y:auto;
+      --modal-width: 960px;
+      --modal-max-height: 48rem;
     }
-    .project-form-modal::backdrop { background:rgba(15,23,42,.55); backdrop-filter:blur(3px); }
-    .project-form-modal > .form-title,
-    .project-form-modal > .operation-error,
-    .project-form-modal > .project-title-field,
-    .project-form-modal > .project-form-actions { grid-column:1 / -1; }
-    .project-form-modal > .project-description-field,
-    .project-form-modal > .member-picker { grid-column:1; }
-    .project-form-modal > .project-basics,
-    .project-form-modal > .project-options:not(.project-basics) { grid-column:2; }
-    .project-form-modal .project-form-actions {
-      position:static;
-      margin:0;
-      padding:.75rem 0 0;
-      background:transparent;
+    .project-form-body {
+      grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr);
+      gap: .8rem 1rem;
     }
-    .modal h2 { margin: 0; font-size: 1.15rem; }
-    .modal label {
-      display: flex;
-      min-width: 0;
-      flex-direction: column;
-      gap: 0.3rem;
-      font-size: 0.82rem;
-      font-weight: 600;
-      color: var(--ink-soft);
-    }
-    .modal input, .modal textarea, .modal select {
-      box-sizing: border-box;
-      width: 100%;
-      min-width: 0;
-      height: 42px;
-      padding: 0.5rem 0.65rem;
-      border: 1.5px solid var(--border);
-      border-radius: 9px;
-      font: inherit;
-    }
-    .modal textarea { height: auto; min-height: 56px; resize: vertical; }
-    .modal input[type="range"] { height: 22px; padding: 0; }
+    .project-form-body > .operation-error,
+    .project-form-body > .project-title-field { grid-column: 1 / -1; }
+    .project-form-body > .project-description-field,
+    .project-form-body > .member-picker { grid-column: 1; }
+    .project-form-body > .project-basics,
+    .project-form-body > .project-status-fields { grid-column: 2; }
+    .project-title-field input { font-size: .95rem; font-weight: 600; }
+    .project-description-field textarea { min-height: 92px; }
     .project-options {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: .6rem;
+      align-items: start;
+      gap: .7rem;
       width: 100%;
       min-width: 0;
     }
-    .modal fieldset.member-picker {
+    .project-basics label:last-child { grid-column: 1 / -1; }
+    .member-picker {
       display: block;
-      flex: 0 0 auto;
       box-sizing: border-box;
       width: 100%;
       min-width: 0;
-      min-height: 4rem;
-      max-height: 8rem;
+      max-height: 11rem;
+      margin: 0;
+      padding: .55rem .75rem .6rem;
       overflow-x: hidden;
       overflow-y: auto;
+      overscroll-behavior: contain;
+      scrollbar-width: thin;
       border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: .5rem .75rem;
+      border-radius: 12px;
+      background: var(--surface-soft);
     }
-    .modal .member-picker legend { padding:0 .25rem; font-size:.8rem; color:var(--ink-soft); }
+    .member-picker legend {
+      padding: 0 .3rem;
+      color: var(--ink-soft);
+      font-size: .78rem;
+      font-weight: 700;
+    }
     .modal .member-picker label {
       display: flex;
-      flex: 0 0 auto;
       flex-direction: row;
       align-items: center;
-      gap: .5rem;
+      gap: .55rem;
       width: 100%;
-      min-height: 1.65rem;
-      padding: .25rem 0;
+      min-height: 1.9rem;
+      padding: .28rem .2rem;
+      color: var(--ink-soft);
+      font-size: .8rem;
       font-weight: 500;
+      cursor: pointer;
     }
-    .modal .member-picker input[type="checkbox"] {
+    .member-picker input[type="checkbox"] {
       flex: 0 0 16px;
       width: 16px;
       height: 16px;
       margin: 0;
       padding: 0;
     }
-    .modal .member-picker label > span { min-width: 0; overflow-wrap: anywhere; }
-    .modal .member-picker small { margin-left:.3rem; color:var(--muted); font-size:.7rem; }
-    .modal-actions {
-      display: flex;
-      position: sticky;
-      bottom: 0;
-      justify-content: flex-end;
-      gap: 0.5rem;
-      margin: 0 -1.25rem -1.1rem;
-      padding: .65rem 1.25rem 1.1rem;
-      background: var(--surface);
-      border-top: 1px solid var(--border, var(--border));
+    .member-picker label > span { min-width: 0; overflow-wrap: anywhere; }
+    .member-picker small {
+      margin-left: .25rem;
+      color: var(--muted);
+      font-size: .68rem;
+      font-weight: 500;
+      text-transform: capitalize;
     }
-    .operation-error { padding:.65rem .8rem; border-radius:8px; background:var(--danger-soft); color:var(--danger); font-size:.8rem; }
-    @media (max-width: 900px) {
-      .modal { max-height: min(38rem, calc(100vh - 2rem)); max-height: min(38rem, calc(100dvh - 2rem)); }
-      .modal.project-view { max-height: min(42rem, calc(100dvh - 2rem)); }
+    .project-status-fields label:last-child input[type="range"] { margin-top: .75rem; }
+    .operation-error {
+      padding: .65rem .8rem;
+      border-radius: 8px;
+      font-size: .8rem;
+    }
+    @media (max-width: 860px) {
+      .view-columns { grid-template-columns: 1fr; }
     }
     @media (max-width: 760px) {
-      .project-form-modal { display:flex; width:min(620px,calc(100vw - 1rem)); }
-      .project-form-modal .project-form-actions { margin:0 -1.25rem -1.1rem; padding:.65rem 1.25rem 1.1rem; }
-      .modal.project-view { display: flex; width: min(560px, calc(100vw - 1rem)); }
-      .view-team { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .project-form-body { grid-template-columns: minmax(0, 1fr); }
+      .project-form-body > .project-description-field,
+      .project-form-body > .project-basics,
+      .project-form-body > .member-picker,
+      .project-form-body > .project-status-fields { grid-column: 1; }
     }
-    @media (max-width: 420px) {
+    @media (max-width: 560px) {
+      .view-facts { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+    }
+    @media (max-width: 520px) {
       .project-options { grid-template-columns: 1fr; }
       .view-team { grid-template-columns: 1fr; }
+      .view-tasks li { grid-template-columns: auto minmax(0, 1fr); row-gap: .2rem; }
+      .task-due { grid-column: 2; }
     }
   `]
 })
@@ -662,30 +663,14 @@ export class ProjectsComponent {
   });
 
   readonly viewingId = signal<string | null>(null);
+  readonly deleteTarget = signal<Project | null>(null);
+  readonly deleting = signal(false);
+  readonly deleteError = signal('');
   /** Looked up from the live list so the panel reflects edits and deletes. */
   readonly viewing = computed<Project | null>(() => {
     const id = this.viewingId();
     return id ? this.projects().find(project => project.id === id) ?? null : null;
   });
-
-  private projectViewElement?: HTMLDialogElement;
-  private projectFormElement?: HTMLDialogElement;
-
-  @ViewChild('projectFormDialog')
-  set projectFormDialog(dialog: ElementRef<HTMLDialogElement> | undefined) {
-    this.projectFormElement = dialog?.nativeElement;
-    if (this.projectFormElement && !this.projectFormElement.open) {
-      this.projectFormElement.showModal();
-    }
-  }
-
-  @ViewChild('projectViewDialog')
-  set projectViewDialog(dialog: ElementRef<HTMLDialogElement> | undefined) {
-    this.projectViewElement = dialog?.nativeElement;
-    if (this.projectViewElement && !this.projectViewElement.open) {
-      this.projectViewElement.showModal();
-    }
-  }
 
   constructor() {
     this.route.queryParamMap.pipe(takeUntilDestroyed()).subscribe(params => {
@@ -710,9 +695,6 @@ export class ProjectsComponent {
   }
 
   closeView(): void {
-    if (this.projectViewElement?.open) {
-      this.projectViewElement.close();
-    }
     this.viewingId.set(null);
     if (this.pendingProjectId()) {
       this.pendingProjectId.set(null);
@@ -727,43 +709,7 @@ export class ProjectsComponent {
 
   closeForm(): void {
     if (this.saving()) return;
-    if (this.projectFormElement?.open) {
-      this.projectFormElement.close();
-    }
     this.showForm.set(false);
-  }
-
-  closeFormOnBackdrop(event: MouseEvent, dialog: HTMLDialogElement): void {
-    // Only clicks on the dialog element itself (its backdrop) or its padding should
-    // close the modal — never bubbled clicks from inputs/buttons inside it (keyboard
-    // activation reports clientX/clientY as 0,0, which would look "outside").
-    if (event.target !== dialog) return;
-    const bounds = dialog.getBoundingClientRect();
-    const clickedOutsideDialog = event.clientX < bounds.left
-      || event.clientX > bounds.right
-      || event.clientY < bounds.top
-      || event.clientY > bounds.bottom;
-    if (clickedOutsideDialog) this.closeForm();
-  }
-
-  closeFormOnCancel(event: Event): void {
-    event.preventDefault();
-    this.closeForm();
-  }
-
-  closeViewOnBackdrop(event: MouseEvent, dialog: HTMLDialogElement): void {
-    if (event.target !== dialog) return;
-    const bounds = dialog.getBoundingClientRect();
-    const clickedOutsideDialog = event.clientX < bounds.left
-      || event.clientX > bounds.right
-      || event.clientY < bounds.top
-      || event.clientY > bounds.bottom;
-    if (clickedOutsideDialog) this.closeView();
-  }
-
-  closeViewOnCancel(event: Event): void {
-    event.preventDefault();
-    this.closeView();
   }
 
   /** Members list without the leader and adviser, who are shown under Leadership. */
@@ -947,16 +893,33 @@ export class ProjectsComponent {
     }
   }
 
-  async deleteProject(projectId: string): Promise<void> {
-    if (window.confirm('Delete this project, its tasks, shared files, comments, and activity history?')) {
-      try {
-        await this.data.deleteProject(projectId);
-      } catch (error) {
-        console.error('Project deletion failed.', error);
-        this.error.set(error instanceof Error && error.message.startsWith('Project deleted, but browser-local files')
-          ? error.message
-          : 'Project was not deleted. Check your Firebase connection and permissions.');
-      }
+  askDelete(project: Project): void {
+    if (!this.canManage(project) || this.deleting()) return;
+    this.deleteError.set('');
+    this.deleteTarget.set(project);
+  }
+
+  cancelDelete(): void {
+    if (this.deleting()) return;
+    this.deleteTarget.set(null);
+    this.deleteError.set('');
+  }
+
+  async deleteProject(): Promise<void> {
+    const project = this.deleteTarget();
+    if (!project || this.deleting()) return;
+    this.deleting.set(true);
+    this.deleteError.set('');
+    try {
+      await this.data.deleteProject(project.id);
+      this.deleteTarget.set(null);
+    } catch (error) {
+      console.error('Project deletion failed.', error);
+      this.deleteError.set(error instanceof Error && error.message.startsWith('Project deleted, but browser-local files')
+        ? error.message
+        : 'Project was not deleted. Check your Firebase connection and permissions.');
+    } finally {
+      this.deleting.set(false);
     }
   }
 
