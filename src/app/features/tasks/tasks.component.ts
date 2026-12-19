@@ -325,7 +325,9 @@ const PRIORITY_RANK: Record<Task['priority'], number> = { high: 0, medium: 1, lo
                   <button type="button" (click)="complete(t.id)">Complete</button>
                 }
               }
-              <button type="button" class="ghost" (click)="openAdjust(t)">Adjust</button>
+              @if (!auth.hasRole('student')) {
+                <button type="button" class="ghost" (click)="openAdjust(t)">Adjust</button>
+              }
             }
             @if (canViewTask(t)) {
               <button type="button" class="ghost" (click)="openReview(t)">
@@ -1154,7 +1156,7 @@ export class TasksComponent {
   }
 
   openAdjust(task: Task): void {
-    if (!this.canActOnTask(task)) return;
+    if (this.auth.hasRole('student') || !this.canActOnTask(task)) return;
     this.adjustError.set('');
     this.adjustForm = { priority: task.priority, dueDate: task.dueDate, dueTime: task.dueTime ?? '' };
     this.adjustTask.set(task);
