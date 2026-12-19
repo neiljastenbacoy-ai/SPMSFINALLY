@@ -4,7 +4,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { AuthService } from '../../core/services/auth.service';
 import { DataService } from '../../core/services/data.service';
-import { ContributionSummary } from '../../core/models/models';
+import { ContributionSummary, adviserRequestState } from '../../core/models/models';
 
 @Component({
   selector: 'app-contributions',
@@ -18,7 +18,7 @@ import { ContributionSummary } from '../../core/models/models';
         <h1>{{ auth.hasRole('student') ? 'My contributions' : 'Member participation' }}</h1>
       </div>
       <div class="scope-chip">
-        {{ projectFilter() ? projectTitle(projectFilter()) : data.projects().length + ' assigned ' + (data.projects().length === 1 ? 'project' : 'projects') }}
+        {{ projectFilter() ? projectTitle(projectFilter()) : scopedProjects().length + ' assigned ' + (scopedProjects().length === 1 ? 'project' : 'projects') }}
       </div>
     </header>
 
@@ -115,11 +115,17 @@ export class ContributionsComponent {
   readonly memberFilter = signal('');
   readonly projectFilter = signal('');
   readonly search = signal('');
+  readonly scopedProjects = computed(() => {
+    const projects = this.data.projects();
+    return this.auth.hasRole('adviser')
+      ? projects.filter(project => adviserRequestState(project) === 'accepted')
+      : projects;
+  });
   readonly visibleContributions = computed(() => {
     const memberId = this.memberFilter();
     const projectId = this.projectFilter();
     const query = this.search().trim().toLowerCase();
-    const project = projectId ? this.data.projects().find(item => item.id === projectId) : undefined;
+    const project = projectId ? this.scopedProjects().find(item => item.id === projectId) : undefined;
     if (projectId && !project) return [];
     const participants = project
       ? new Set([project.leaderId, ...(project.memberIds ?? [])])
@@ -164,7 +170,7 @@ export class ContributionsComponent {
   }
 
   projectTitle(projectId: string): string {
-    return this.data.projects().find(project => project.id === projectId)?.title ?? 'selected project';
+    return this.scopedProjects().find(project => project.id === projectId)?.title ?? 'selected project';
   }
 
   contextLabel(): string {

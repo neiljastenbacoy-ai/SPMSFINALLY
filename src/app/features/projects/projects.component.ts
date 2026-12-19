@@ -6,7 +6,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { DataService } from '../../core/services/data.service';
 import { AuthService } from '../../core/services/auth.service';
 import { ModalDialogDirective } from '../../core/directives/modal-dialog.directive';
-import { Project, ProjectStatus, Task, TaskStatus, UserRole } from '../../core/models/models';
+import { adviserRequestState, Project, ProjectStatus, Task, TaskStatus, UserRole } from '../../core/models/models';
 import { formatTime } from '../../core/utils/date-time';
 
 @Component({
@@ -36,6 +36,8 @@ import { formatTime } from '../../core/utils/date-time';
 
     @if (error()) { <div class="operation-error">{{ error() }}</div> }
     @if (data.projectsError()) { <div class="operation-error" role="alert">{{ data.projectsError() }}</div> }
+    @if (requestNotice()) { <div class="operation-notice" role="status">{{ requestNotice() }}</div> }
+    @if (requestError() && !viewingId()) { <div class="operation-error" role="alert">{{ requestError() }}</div> }
 
     @if (showForm()) {
       <dialog appModal class="modal project-form-modal" [modalDismissible]="!saving()"
@@ -69,6 +71,7 @@ import { formatTime } from '../../core/utils/date-time';
                     <option [value]="adviser.id">{{ adviser.name }}</option>
                   }
                 </select>
+                <small class="field-hint">The adviser receives a request to accept or decline this project.</small>
               </label>
             </div>
             <fieldset class="member-picker">
@@ -130,6 +133,35 @@ import { formatTime } from '../../core/utils/date-time';
             </div>
             <div class="view-progress"><div class="track"><div class="fill" [style.width.%]="project.progress"></div></div></div>
 
+            @if (requestState(project) === 'pending') {
+              <div class="request-banner pending" role="status">
+                <div class="request-banner-copy">
+                  <strong>{{ canRespond(project) ? 'Project advising request' : 'Awaiting adviser acceptance' }}</strong>
+                  <p>
+                    @if (canRespond(project)) {
+                      {{ personName(project.leaderId) }} invited you to advise this project. Accept to supervise the team, or decline to return the request to the project leader.
+                    } @else {
+                      {{ personName(project.adviserId || '') }} has been invited to advise this project and has not responded yet.
+                    }
+                  </p>
+                  @if (requestError()) { <p class="request-error" role="alert">{{ requestError() }}</p> }
+                </div>
+                @if (canRespond(project)) {
+                  <div class="request-banner-actions">
+                    <button type="button" class="btn-decline" [disabled]="respondingId() === project.id" (click)="respond(project, 'declined')">{{ respondingId() === project.id ? 'Saving…' : 'Decline' }}</button>
+                    <button type="button" class="btn-accept" [disabled]="respondingId() === project.id" (click)="respond(project, 'accepted')">Accept</button>
+                  </div>
+                }
+              </div>
+            } @else if (requestState(project) === 'declined') {
+              <div class="request-banner declined" role="status">
+                <div class="request-banner-copy">
+                  <strong>Adviser request declined</strong>
+                  <p>{{ canManage(project) ? 'The invited adviser declined this project. Edit the project to send a request to another adviser.' : 'The invited adviser declined this project. The project leader can send a request to another adviser.' }}</p>
+                </div>
+              </div>
+            }
+
             <div class="view-columns">
               <div class="view-team">
                 <section class="view-section">
@@ -145,7 +177,10 @@ import { formatTime } from '../../core/utils/date-time';
                         <div><strong>{{ personName(project.adviserId) }}</strong><small>Adviser</small></div>
                       } @else {
                         <span class="avatar avatar-empty">–</span>
-                        <div><strong>No adviser assigned</strong><small>Ask the project leader to assign one</small></div>
+                        <div>
+                          <strong>No adviser assigned</strong>
+                          <small>{{ requestState(project) === 'declined' ? 'Previous adviser request was declined' : 'Ask the project leader to request one' }}</small>
+                        </div>
                       }
                     </li>
                   </ul>
@@ -171,7 +206,9 @@ import { formatTime } from '../../core/utils/date-time';
 
               <section class="view-section tasks-section">
                 <h3>{{ auth.hasRole('student') ? 'Your tasks in this project' : 'Tasks on this project' }}</h3>
-                @if (projectTasks(project.id).length) {
+                @if (canRespond(project)) {
+                  <p class="view-note">Accept the advising request to view and supervise this project’s tasks.</p>
+                } @else if (projectTasks(project.id).length) {
                   <ul class="view-tasks">
                     @for (task of projectTasks(project.id); track task.id) {
                       <li>
@@ -185,12 +222,14 @@ import { formatTime } from '../../core/utils/date-time';
                 } @else {
                   <p class="view-note">No tasks are assigned to this project yet.</p>
                 }
-                <a class="project-flow-link" [routerLink]="['/tasks']"
-                  [queryParams]="{ projectId: project.id }">Open all project tasks →</a>
+                @if (!canRespond(project)) {
+                  <a class="project-flow-link" [routerLink]="['/tasks']"
+                    [queryParams]="{ projectId: project.id }">Open all project tasks →</a>
+                }
               </section>
             </div>
 
-            @if (project.feedback?.length) {
+            @if (project.feedback?.length && !canRespond(project)) {
               <section class="view-section feedback-section">
                 <h3>Adviser feedback</h3>
                 @for (note of project.feedback; track $index) {
@@ -201,13 +240,15 @@ import { formatTime } from '../../core/utils/date-time';
           </div>
 
           <footer class="modal-actions">
-            <a class="btn-ghost" [routerLink]="['/deadlines']"
-              [queryParams]="{ projectId: project.id }">Calendar &amp; Deadlines</a>
-            @if (auth.hasRole('student', 'project_leader', 'adviser')) {
-              <a class="btn-ghost" [routerLink]="['/files']"
-                [queryParams]="{ projectId: project.id }">Files</a>
-              <a class="btn-ghost" [routerLink]="['/contributions']"
-                [queryParams]="{ projectId: project.id }">Contributions</a>
+            @if (!canRespond(project)) {
+              <a class="btn-ghost" [routerLink]="['/deadlines']"
+                [queryParams]="{ projectId: project.id }">Calendar &amp; Deadlines</a>
+              @if (auth.hasRole('student', 'project_leader', 'adviser')) {
+                <a class="btn-ghost" [routerLink]="['/files']"
+                  [queryParams]="{ projectId: project.id }">Files</a>
+                <a class="btn-ghost" [routerLink]="['/contributions']"
+                  [queryParams]="{ projectId: project.id }">Contributions</a>
+              }
             }
             @if (canManage(project)) {
               <button type="button" class="btn-ghost" (click)="openEdit(project); closeView()">Edit project</button>
@@ -254,7 +295,14 @@ import { formatTime } from '../../core/utils/date-time';
           (keydown.enter)="openView(p)"
           (keydown.space)="openView(p); $event.preventDefault()">
           <div class="card-top" [style.border-top-color]="p.color">
-            <span class="badge" [class]="p.status">{{ statusLabel(p.status) }}</span>
+            <div class="badge-row">
+              <span class="badge" [class]="p.status">{{ statusLabel(p.status) }}</span>
+              @if (requestState(p) === 'pending') {
+                <span class="request-chip pending">{{ canRespond(p) ? 'Awaiting your response' : 'Adviser request pending' }}</span>
+              } @else if (requestState(p) === 'declined') {
+                <span class="request-chip declined">Adviser declined</span>
+              }
+            </div>
             <h3>{{ p.title }}</h3>
             <p>{{ p.description }}</p>
           </div>
@@ -273,6 +321,20 @@ import { formatTime } from '../../core/utils/date-time';
               <div class="latest-feedback">
                 <strong>Latest adviser feedback</strong>
                 <p>{{ latestFeedback(p) }}</p>
+              </div>
+            }
+            @if (canRespond(p)) {
+              <div class="card-actions request-card-actions">
+                <button type="button" class="danger" [disabled]="respondingId() === p.id"
+                  (click)="$event.stopPropagation(); respond(p, 'declined')"
+                  (keydown.enter)="$event.stopPropagation()" (keydown.space)="$event.stopPropagation()">
+                  {{ respondingId() === p.id ? 'Saving…' : 'Decline' }}
+                </button>
+                <button type="button" class="accept" [disabled]="respondingId() === p.id"
+                  (click)="$event.stopPropagation(); respond(p, 'accepted')"
+                  (keydown.enter)="$event.stopPropagation()" (keydown.space)="$event.stopPropagation()">
+                  Accept
+                </button>
               </div>
             }
             @if (canManage(p)) {
@@ -312,6 +374,17 @@ import { formatTime } from '../../core/utils/date-time';
     .feedback-intro { max-width:650px; margin:-.9rem 0 1.1rem; color:var(--muted); font-size:.82rem; line-height:1.55; }
     .project-search { display:grid; gap:.35rem; max-width:440px; margin:0 0 1rem; color:var(--muted); font-size:.72rem; font-weight:600; }
     .project-search input { width:100%; min-height:40px; padding:.5rem .7rem; border:1px solid var(--border); border-radius:8px; background:var(--field); color:var(--text); font:inherit; }
+    .operation-notice {
+      margin-bottom: 1rem;
+      padding: .65rem .8rem;
+      border: 1px solid var(--green-border);
+      border-radius: 12px;
+      background: var(--green-soft);
+      color: var(--green);
+      font-size: .8rem;
+      line-height: 1.45;
+    }
+    .field-hint { color: var(--muted); font-size: .68rem; font-weight: 500; line-height: 1.4; white-space: normal; }
     .btn-primary {
       padding: 0.65rem 1.2rem;
       background: linear-gradient(135deg, var(--accent), var(--accent));
@@ -482,10 +555,61 @@ import { formatTime } from '../../core/utils/date-time';
       display: inline-block;
       margin-bottom: 0.5rem;
     }
+    .badge-row { display:flex; flex-wrap:wrap; align-items:center; gap:.35rem; margin-bottom:.5rem; }
+    .badge-row .badge { margin-bottom:0; }
     .badge.ongoing { background: var(--surface-2); color: var(--moss); }
     .badge.on_hold { background: var(--accent-soft); color: var(--ochre); }
     .badge.completed { background: var(--surface-2); color: var(--accent); }
     .badge.overdue { background: var(--danger-soft); color: var(--danger); }
+    .request-chip {
+      display: inline-flex;
+      align-items: center;
+      padding: .2rem .55rem;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      font-family: var(--font-mono);
+      font-size: .57rem;
+      font-weight: 700;
+      letter-spacing: .05em;
+      line-height: 1.25;
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+    .request-chip.pending { background: var(--amber-soft); border-color: var(--amber-border); color: var(--amber); }
+    .request-chip.declined { background: var(--red-soft); border-color: var(--red-border); color: var(--red); }
+    .request-banner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: .9rem;
+      padding: .8rem .9rem;
+      border: 1px solid var(--amber-border);
+      border-left: 3px solid var(--amber);
+      border-radius: 12px;
+      background: var(--amber-soft);
+    }
+    .request-banner.declined { border-color: var(--red-border); border-left-color: var(--red); background: var(--red-soft); }
+    .request-banner-copy { display: grid; flex: 1 1 240px; gap: .25rem; min-width: 0; }
+    .request-banner-copy strong { color: var(--text); font-size: .82rem; }
+    .request-banner-copy p { margin: 0; color: var(--ink-soft); font-size: .76rem; line-height: 1.45; }
+    .request-banner-copy .request-error { color: var(--danger); font-weight: 600; }
+    .request-banner-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }
+    .btn-accept, .btn-decline {
+      padding: .5rem .9rem;
+      border: 1px solid transparent;
+      border-radius: 9px;
+      font: inherit;
+      font-size: .76rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background-color .15s ease, border-color .15s ease, transform .15s ease;
+    }
+    .btn-accept { background: var(--accent); border-color: var(--accent); color: var(--rail-ink); }
+    .btn-accept:hover:not(:disabled) { filter: brightness(1.05); transform: translateY(-1px); }
+    .btn-decline { background: var(--surface); border-color: var(--border); color: var(--danger); }
+    .btn-decline:hover:not(:disabled) { background: var(--red-soft); border-color: var(--red-border); }
+    .btn-accept:disabled, .btn-decline:disabled { opacity: .55; cursor: not-allowed; }
     .card-top h3 { margin: 0 0 0.4rem; font-size: 1.05rem; color: var(--text); }
     .card-top p { margin: 0; font-size: 0.85rem; color: var(--muted); line-height: 1.4; }
     .card-meta { padding: 0 1.25rem 1.25rem; }
@@ -521,6 +645,9 @@ import { formatTime } from '../../core/utils/date-time';
     .card-actions { display:flex; justify-content:flex-end; gap:.45rem; margin-top:.75rem; }
     .card-actions button { border:1px solid var(--border); background: var(--surface); color:var(--ink-soft); border-radius:8px; padding:.38rem .65rem; font-size:.75rem; cursor:pointer; }
     .card-actions .danger { color:var(--danger); border-color:var(--danger-soft); }
+    .card-actions button:disabled { opacity:.55; cursor:not-allowed; }
+    .card-actions .accept { background:var(--accent); border-color:var(--accent); color:var(--rail-ink); font-weight:700; }
+    .card-actions .accept:hover { background:var(--btn-hover, var(--accent)); border-color:var(--accent); color:var(--rail-ink); filter:brightness(1.04); }
     .project-form-modal {
       --modal-width: 960px;
       --modal-max-height: 48rem;
@@ -620,6 +747,8 @@ import { formatTime } from '../../core/utils/date-time';
       .view-team { grid-template-columns: 1fr; }
       .view-tasks li { grid-template-columns: auto minmax(0, 1fr); row-gap: .2rem; }
       .task-due { grid-column: 2; }
+      .request-banner-actions { width: 100%; }
+      .request-banner-actions button { flex: 1; }
     }
   `]
 })
@@ -633,6 +762,9 @@ export class ProjectsComponent {
   editingId = signal<string | null>(null);
   readonly today = new Date().toISOString().slice(0, 10);
   error = signal('');
+  readonly requestNotice = signal('');
+  readonly requestError = signal('');
+  readonly respondingId = signal<string | null>(null);
   form = { title: '', description: '', deadline: '', deadlineTime: '', adviserId: '', memberIds: [] as string[], status: 'ongoing' as ProjectStatus, progress: 0 };
   readonly searchQuery = signal('');
   readonly feedbackOnly = signal(false);
@@ -656,7 +788,12 @@ export class ProjectsComponent {
     const projects = this.feedbackOnly()
       ? accessibleProjects.filter(project => !!project.feedback?.length)
       : accessibleProjects;
-    return projects.filter(project =>
+    const ordered = this.auth.hasRole('adviser')
+      ? projects.slice().sort((a, b) =>
+          Number(adviserRequestState(b) === 'pending') - Number(adviserRequestState(a) === 'pending')
+        )
+      : projects;
+    return ordered.filter(project =>
       !query
       || project.title.toLowerCase().includes(query)
       || project.description.toLowerCase().includes(query)
@@ -692,10 +829,12 @@ export class ProjectsComponent {
   }
 
   openView(project: Project): void {
+    this.requestError.set('');
     this.viewingId.set(project.id);
   }
 
   closeView(): void {
+    this.requestError.set('');
     this.viewingId.set(null);
     if (this.pendingProjectId()) {
       this.pendingProjectId.set(null);
@@ -781,6 +920,45 @@ export class ProjectsComponent {
     return this.auth.hasRole('project_leader') && project.leaderId === userId;
   }
 
+  requestState(project: Project) {
+    return adviserRequestState(project);
+  }
+
+  canRespond(project: Project): boolean {
+    const userId = this.auth.user()?.id;
+    return this.auth.hasRole('adviser')
+      && !!userId
+      && project.adviserId === userId
+      && adviserRequestState(project) === 'pending';
+  }
+
+  async respond(project: Project, decision: 'accepted' | 'declined'): Promise<void> {
+    if (this.respondingId() || !this.canRespond(project)) return;
+    this.respondingId.set(project.id);
+    this.requestError.set('');
+    this.requestNotice.set('');
+    try {
+      await this.data.respondToProjectRequest(project.id, decision);
+      this.requestNotice.set(
+        decision === 'accepted'
+          ? `You accepted to advise “${project.title}”. It is now one of your assigned projects.`
+          : `You declined the request to advise “${project.title}”.`
+      );
+      if (this.viewingId() === project.id || this.pendingProjectId() === project.id) {
+        this.closeView();
+      }
+    } catch (error) {
+      console.error('Adviser request response failed.', error);
+      this.requestError.set(
+        error instanceof Error && error.message
+          ? error.message
+          : 'The request could not be updated. Check your connection and try again.'
+      );
+    } finally {
+      this.respondingId.set(null);
+    }
+  }
+
   statusLabel(s: ProjectStatus): string {
     if (s === 'on_hold') return 'On hold';
     if (s === 'ongoing') return 'In progress';
@@ -798,6 +976,8 @@ export class ProjectsComponent {
     const userId = this.auth.user()?.id;
     this.form.memberIds = userId ? [userId] : [];
     this.error.set('');
+    this.requestError.set('');
+    this.requestNotice.set('');
     this.showForm.set(true);
   }
 
@@ -829,29 +1009,39 @@ export class ProjectsComponent {
     this.saving.set(true);
     this.error.set('');
     try {
+      const adviserId = this.form.adviserId;
+      const adviser = this.data.team().find(member => member.id === adviserId);
       await this.data.addProject({
         title: this.form.title.trim(),
         description: this.form.description.trim(),
         leaderId: user.id,
         memberIds: this.form.memberIds,
-        adviserId: this.form.adviserId || '',
+        adviserId,
         deadline: this.form.deadline || undefined,
         deadlineTime: this.form.deadlineTime || undefined,
         color: 'var(--accent)',
         status: this.form.status,
         progress: Number(this.form.progress)
       });
+      this.requestNotice.set(adviser
+        ? `Project created. ${adviser.name} received a request to accept or decline.`
+        : 'Project created.');
       this.resetForm();
     } catch (error) {
       console.error('Project creation failed.', error);
       this.saving.set(false);
-      this.error.set('Project was not created. Check your Firebase connection and permissions.');
+      this.error.set(error instanceof Error && error.message === 'Choose an active adviser for this project.'
+        ? error.message
+        : 'Project was not created. Check your Firebase connection and permissions.');
     }
   }
 
   openEdit(project: Project): void {
     this.saving.set(false);
     this.editingId.set(project.id);
+    this.error.set('');
+    this.requestError.set('');
+    this.requestNotice.set('');
     this.form = {
       title: project.title,
       description: project.description,
@@ -876,21 +1066,30 @@ export class ProjectsComponent {
     this.saving.set(true);
     this.error.set('');
     try {
+      const existing = this.data.projects().find(project => project.id === id);
+      const nextAdviserId = this.form.adviserId || '';
+      const adviserChanged = nextAdviserId !== (existing?.adviserId ?? '');
+      const adviser = this.data.team().find(member => member.id === nextAdviserId);
       await this.data.updateProject(id, {
         title: this.form.title.trim(),
         description: this.form.description.trim(),
         deadline: this.form.deadline || undefined,
         deadlineTime: this.form.deadlineTime || undefined,
-        adviserId: this.form.adviserId,
+        adviserId: nextAdviserId,
         memberIds: this.form.memberIds,
         status: this.form.status,
         progress: Number(this.form.progress)
       });
+      this.requestNotice.set(adviserChanged && nextAdviserId
+        ? `Project updated. ${adviser?.name ?? 'The adviser'} received a request to accept or decline.`
+        : 'Project updated.');
       this.resetForm();
     } catch (error) {
       console.error('Project update failed.', error);
       this.saving.set(false);
-      this.error.set('Project was not updated. Check your Firebase connection and permissions.');
+      this.error.set(error instanceof Error && error.message === 'Choose an active adviser for this project.'
+        ? error.message
+        : 'Project was not updated. Check your Firebase connection and permissions.');
     }
   }
 

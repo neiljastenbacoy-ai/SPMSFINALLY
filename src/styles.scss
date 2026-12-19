@@ -2032,3 +2032,79 @@ button:disabled,
   color: var(--green) !important;
 }
 
+/* adviser project-request cards and dashboard requests panel */
+.card-actions .accept:hover {
+  border-color: var(--accent) !important;
+  background: var(--accent) !important;
+  color: var(--rail-ink) !important;
+  filter: brightness(1.05);
+}
+app-dashboard .adviser-metric-note {
+  color: var(--amber);
+  font: 600 .58rem var(--font-mono);
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+app-dashboard .adviser-request-feedback {
+  margin: 0;
+  padding: .65rem .8rem;
+  border: 1px solid var(--green-border);
+  border-radius: var(--radius-md);
+  background: var(--green-soft);
+  color: var(--green);
+  font-size: .76rem;
+  line-height: 1.45;
+}
+app-dashboard .adviser-request-feedback.error {
+  border-color: var(--red-border);
+  background: var(--red-soft);
+  color: var(--red);
+}
+app-dashboard .requests-panel {
+  grid-column: 1 / -1;
+  border-color: var(--amber-border);
+}
+app-dashboard .requests-panel > header { background: var(--amber-soft); }
+app-dashboard .requests-panel li.request-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .75rem;
+  padding: .8rem 0;
+}
+app-dashboard .request-copy {
+  display: grid;
+  flex: 1 1 260px;
+  gap: .2rem;
+  min-width: 0;
+}
+app-dashboard .request-copy strong { color: var(--ink); font-size: .8rem; }
+app-dashboard .request-copy small { color: var(--muted); font-size: .63rem; }
+app-dashboard .request-copy p { margin: .15rem 0 0; color: var(--ink-soft); font-size: .7rem; line-height: 1.45; }
+app-dashboard .request-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: .45rem;
+}
+app-dashboard .request-actions button {
+  padding: .42rem .8rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  font: inherit;
+  font-size: .7rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+app-dashboard .request-actions button:disabled { opacity: .55; cursor: not-allowed; }
+app-dashboard .request-decline { color: var(--danger); }
+app-dashboard .request-decline:hover:not(:disabled) { background: var(--red-soft); border-color: var(--red-border); }
+app-dashboard .request-accept {
+  background: var(--accent) !important;
+  border-color: var(--accent) !important;
+  color: var(--rail-ink);
+}
+app-dashboard .request-accept:hover:not(:disabled) { filter: brightness(1.05); }
+

@@ -4,7 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { DataService } from '../../core/services/data.service';
-import { ProjectStatus, Task } from '../../core/models/models';
+import { adviserRequestState, ProjectStatus, Task } from '../../core/models/models';
 import { AuthService } from '../../core/services/auth.service';
 import { formatTime } from '../../core/utils/date-time';
 
@@ -77,8 +77,8 @@ import { formatTime } from '../../core/utils/date-time';
       }
       @empty {
         <div class="empty-state">
-          <strong>{{ projectFilter() ? 'No assigned project matches this filter.' : 'No projects are assigned to you yet.' }}</strong>
-          <span>Only projects assigned to your adviser account appear here.</span>
+          <strong>{{ projectFilter() ? 'No assigned project matches this filter.' : 'No accepted projects are assigned to you yet.' }}</strong>
+          <span>Accept an adviser request on the Projects page to supervise a project.</span>
         </div>
       }
     </div>
@@ -133,7 +133,9 @@ export class AdviserComponent {
     const userId = this.auth.user()?.id;
     const assigned = this.auth.hasRole('admin')
       ? this.data.projects()
-      : this.data.projects().filter(project => project.adviserId === userId);
+      : this.data.projects().filter(project =>
+          project.adviserId === userId && adviserRequestState(project) === 'accepted'
+        );
     return assigned.filter(project => !this.projectFilter() || project.id === this.projectFilter());
   });
   feedback: Record<string, string | undefined> = {};

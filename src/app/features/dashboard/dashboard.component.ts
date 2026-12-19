@@ -4,7 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { AuthService } from '../../core/services/auth.service';
 import { DataService } from '../../core/services/data.service';
-import type { Project, Task, User } from '../../core/models/models';
+import { adviserRequestState, type Project, type Task, type User } from '../../core/models/models';
 import { formatTime } from '../../core/utils/date-time';
 
 @Component({
@@ -161,6 +161,9 @@ import { formatTime } from '../../core/utils/date-time';
         <div class="adviser-metrics">
           <a class="adviser-metric" routerLink="/projects">
             <span>Assigned projects</span><strong>{{ adviserProjects().length }}</strong>
+            @if (adviserProjectRequests().length) {
+              <small class="adviser-metric-note">{{ adviserProjectRequests().length }} request{{ adviserProjectRequests().length === 1 ? '' : 's' }} awaiting response</small>
+            }
           </a>
           <a class="adviser-metric emphasis" routerLink="/tasks" [queryParams]="{ review: 'pending' }">
             <span>Pending task reviews</span><strong>{{ adviserPendingReviewCount() }}</strong>
@@ -173,7 +176,34 @@ import { formatTime } from '../../core/utils/date-time';
           </a>
         </div>
 
+        @if (requestError()) { <p class="adviser-request-feedback error" role="alert">{{ requestError() }}</p> }
+        @if (requestNotice()) { <p class="adviser-request-feedback" role="status">{{ requestNotice() }}</p> }
         <div class="adviser-panels">
+          @if (adviserProjectRequests().length) {
+            <section class="adviser-panel requests-panel">
+              <header>
+                <div><h2>Project advising requests</h2><p>Accept or decline projects assigned to you by project leaders</p></div>
+                <a routerLink="/projects">Open projects →</a>
+              </header>
+              <ul>
+                @for (project of adviserProjectRequests(); track project.id) {
+                  <li class="request-row">
+                    <div class="request-copy">
+                      <strong>{{ project.title }}</strong>
+                      <small>{{ adviserMemberName(project.leaderId) }} · {{ project.memberIds.length }} member{{ project.memberIds.length === 1 ? '' : 's' }}{{ project.deadline ? ' · Due ' + formatDate(project.deadline) : '' }}</small>
+                      @if (project.description) { <p>{{ project.description }}</p> }
+                    </div>
+                    <div class="request-actions">
+                      <button type="button" class="request-decline" [disabled]="respondingRequestId() === project.id" (click)="respondToProjectRequest(project, 'declined')">
+                        {{ respondingRequestId() === project.id ? 'Saving…' : 'Decline' }}
+                      </button>
+                      <button type="button" class="request-accept" [disabled]="respondingRequestId() === project.id" (click)="respondToProjectRequest(project, 'accepted')">Accept</button>
+                    </div>
+                  </li>
+                }
+              </ul>
+            </section>
+          }
           <section class="adviser-panel">
             <header>
               <div><h2>Assigned projects</h2><p>Current progress and task workload</p></div>
@@ -1321,6 +1351,8 @@ import { formatTime } from '../../core/utils/date-time';
       .adviser-period { text-align:left; }
       .adviser-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); }
       .adviser-panels { grid-template-columns:1fr; }
+      .requests-panel .request-actions { width: 100%; }
+      .requests-panel .request-actions button { flex: 1; }
       .admin-widget-grid,
       .admin-overview-grid { grid-template-columns: 1fr; }
     }
@@ -1383,9 +1415,20 @@ export class DashboardComponent {
   readonly savingApprovalId = signal<string | null>(null);
   readonly approvalError = signal('');
   readonly approvalNotice = signal('');
+  readonly respondingRequestId = signal<string | null>(null);
+  readonly requestError = signal('');
+  readonly requestNotice = signal('');
+  readonly adviserProjectRequests = computed(() => {
+    const adviserId = this.auth.user()?.id;
+    return adviserId
+      ? this.data.projects().filter(project => project.adviserId === adviserId && adviserRequestState(project) === 'pending')
+      : [];
+  });
   readonly adviserProjects = computed(() => {
     const adviserId = this.auth.user()?.id;
-    return adviserId ? this.data.projects().filter(project => project.adviserId === adviserId) : [];
+    return adviserId
+      ? this.data.projects().filter(project => project.adviserId === adviserId && adviserRequestState(project) === 'accepted')
+      : [];
   });
   readonly adviserTasks = computed(() => {
     const projectIds = new Set(this.adviserProjects().map(project => project.id));
@@ -1470,6 +1513,30 @@ export class DashboardComponent {
   readonly pendingTaskCount = computed(() =>
     this.data.tasks().filter(task => task.status !== 'completed').length
   );
+
+  async respondToProjectRequest(project: Project, decision: 'accepted' | 'declined'): Promise<void> {
+    if (this.respondingRequestId()) return;
+    this.respondingRequestId.set(project.id);
+    this.requestError.set('');
+    this.requestNotice.set('');
+    try {
+      await this.data.respondToProjectRequest(project.id, decision);
+      this.requestNotice.set(
+        decision === 'accepted'
+          ? `You accepted to advise “${project.title}”. It now appears under your assigned projects.`
+          : `You declined the request to advise “${project.title}”.`
+      );
+    } catch (error) {
+      console.error('Adviser request response failed.', error);
+      this.requestError.set(
+        error instanceof Error && error.message
+          ? error.message
+          : 'Unable to respond to this project request. Check your connection and try again.'
+      );
+    } finally {
+      this.respondingRequestId.set(null);
+    }
+  }
 
   async reviewAdviserRegistration(
     applicant: User,

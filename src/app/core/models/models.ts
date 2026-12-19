@@ -31,6 +31,8 @@ export const PROGRAMS = [
 export type Program = typeof PROGRAMS[number];
 
 export type ProjectStatus = 'ongoing' | 'completed' | 'on_hold' | 'overdue';
+export type AdviserRequestStatus = 'pending' | 'accepted' | 'declined';
+export type AdviserRequestState = 'none' | 'pending' | 'accepted' | 'declined';
 export type TaskStatus = 'todo' | 'in_progress' | 'completed' | 'overdue';
 export type TaskSubmissionStatus = 'pending' | 'approved' | 'revision_requested' | 'rejected';
 
@@ -43,12 +45,22 @@ export interface Project {
   leaderId: string;
   memberIds: string[];
   adviserId?: string;
+  /** Outcome of the adviser invitation. Legacy projects without a value are treated as accepted. */
+  adviserStatus?: AdviserRequestStatus;
   createdAt: string;
   deadline?: string;
   /** Optional 24-hour `HH:mm` for the deadline. */
   deadlineTime?: string;
   color?: string;
   feedback?: string[];
+}
+
+/** Normalises legacy projects where an assigned adviser had no explicit request state. */
+export function adviserRequestState(project: Pick<Project, 'adviserId' | 'adviserStatus'>): AdviserRequestState {
+  if (!project.adviserId) {
+    return project.adviserStatus === 'declined' ? 'declined' : 'none';
+  }
+  return project.adviserStatus === 'pending' ? 'pending' : 'accepted';
 }
 
 export interface Task {
@@ -148,7 +160,7 @@ export interface TaskComment {
   createdAt: string;
 }
 
-export type NotificationKind = 'account_disabled' | 'account_enabled' | 'role_changed' | 'task_submission' | 'task_reviewed' | 'adviser_application_reviewed' | 'system';
+export type NotificationKind = 'account_disabled' | 'account_enabled' | 'role_changed' | 'task_submission' | 'task_reviewed' | 'adviser_application_reviewed' | 'project_request' | 'project_request_reviewed' | 'system';
 
 export interface AppNotification {
   id: string;

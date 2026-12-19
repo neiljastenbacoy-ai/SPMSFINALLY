@@ -1,10 +1,10 @@
-import { Component, effect, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { AuthService } from '../../core/services/auth.service';
 import { DataService, MAX_SHARED_FILE_BYTES } from '../../core/services/data.service';
-import { FileItem } from '../../core/models/models';
+import { FileItem, adviserRequestState } from '../../core/models/models';
 import { ModalDialogDirective } from '../../core/directives/modal-dialog.directive';
 
 @Component({
@@ -22,7 +22,7 @@ import { ModalDialogDirective } from '../../core/directives/modal-dialog.directi
     <label class="project-picker">{{ canUpload() ? 'Upload to project' : 'Filter by project' }}
       <select [value]="selectedProjectId()" (change)="selectProject($event)" [disabled]="isUploading()">
         <option value="">{{ canUpload() ? 'Select a project for uploads' : 'All assigned projects' }}</option>
-        @for (project of data.projects(); track project.id) {
+        @for (project of scopedProjects(); track project.id) {
           <option [value]="project.id">{{ project.title }}</option>
         }
       </select>
@@ -190,13 +190,20 @@ export class FilesComponent {
   readonly removing = signal(false);
   readonly removalError = signal('');
 
+  readonly scopedProjects = computed(() => {
+    const projects = this.data.projects();
+    return this.auth.hasRole('adviser')
+      ? projects.filter(project => adviserRequestState(project) === 'accepted')
+      : projects;
+  });
+
   constructor() {
     this.route.queryParamMap.pipe(takeUntilDestroyed()).subscribe(params => {
       this.selectedProjectId.set(params.get('projectId') ?? '');
       this.search.set(params.get('q') ?? '');
     });
     effect(() => {
-      const projects = this.data.projects();
+      const projects = this.scopedProjects();
       if (projects.length === 1 && !this.selectedProjectId()) {
         this.selectedProjectId.set(projects[0].id);
       }
@@ -219,8 +226,10 @@ export class FilesComponent {
   visibleFiles(): FileItem[] {
     const projectId = this.selectedProjectId();
     const query = this.search().trim().toLowerCase();
+    const allowed = new Set(this.scopedProjects().map(project => project.id));
     return this.data.files().filter(file =>
-      (!projectId || file.projectId === projectId)
+      allowed.has(file.projectId)
+      && (!projectId || file.projectId === projectId)
       && (!query || file.name.toLowerCase().includes(query) || this.projectTitle(file.projectId).toLowerCase().includes(query))
     );
   }
@@ -228,8 +237,10 @@ export class FilesComponent {
   visibleLocalFiles(): FileItem[] {
     const projectId = this.selectedProjectId();
     const query = this.search().trim().toLowerCase();
+    const allowed = new Set(this.scopedProjects().map(project => project.id));
     return this.data.localFiles().filter(file =>
-      (!projectId || file.projectId === projectId)
+      allowed.has(file.projectId)
+      && (!projectId || file.projectId === projectId)
       && (!query || file.name.toLowerCase().includes(query) || this.projectTitle(file.projectId).toLowerCase().includes(query))
     );
   }

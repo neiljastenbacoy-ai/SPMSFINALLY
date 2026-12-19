@@ -42,7 +42,10 @@ service cloud.firestore {
         && (
           isAdmin()
           || get(/databases/$(database)/documents/projects/$(projectId)).data.leaderId == request.auth.uid
-          || get(/databases/$(database)/documents/projects/$(projectId)).data.get('adviserId', '') == request.auth.uid
+          || (
+            get(/databases/$(database)/documents/projects/$(projectId)).data.get('adviserId', '') == request.auth.uid
+            && get(/databases/$(database)/documents/projects/$(projectId)).data.get('adviserStatus', 'accepted') == 'accepted'
+          )
           || request.auth.uid in get(/databases/$(database)/documents/projects/$(projectId)).data.get('memberIds', [])
         );
     }
@@ -213,22 +216,60 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'project_leader'
         && request.resource.data.leaderId == request.auth.uid
         && request.resource.data.memberIds is list
-        && request.resource.data.get('feedback', []) == [];
+        && request.resource.data.get('feedback', []) == []
+        && (
+          (
+            request.resource.data.get('adviserId', '') == ''
+            && !('adviserStatus' in request.resource.data)
+          )
+          || (
+            request.resource.data.get('adviserId', '') is string
+            && request.resource.data.adviserId != ''
+            && request.resource.data.get('adviserStatus', '') == 'pending'
+          )
+        );
       allow update: if (
           canManageProject(projectId)
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'title', 'description', 'deadline', 'deadlineTime', 'adviserId',
-            'memberIds', 'status', 'progress', 'color'
+            'memberIds', 'status', 'progress', 'color', 'adviserStatus'
           ])
+          && (
+            request.resource.data.get('adviserId', '') == resource.data.get('adviserId', '')
+              ? !('adviserStatus' in request.resource.data.diff(resource.data).affectedKeys())
+              : (
+                request.resource.data.get('adviserId', '') == ''
+                  ? !('adviserStatus' in request.resource.data)
+                  : request.resource.data.get('adviserStatus', '') == 'pending'
+              )
+          )
         )
         || (
           isAdviser()
           && resource.data.adviserId == request.auth.uid
+          && resource.data.get('adviserStatus', '') == 'pending'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['adviserStatus', 'adviserId'])
+          && (
+            (
+              request.resource.data.adviserStatus == 'accepted'
+              && request.resource.data.get('adviserId', '') == request.auth.uid
+            )
+            || (
+              request.resource.data.adviserStatus == 'declined'
+              && request.resource.data.get('adviserId', '') == ''
+            )
+          )
+        )
+        || (
+          isAdviser()
+          && resource.data.adviserId == request.auth.uid
+          && resource.data.get('adviserStatus', 'accepted') == 'accepted'
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'progress'])
         )
         || (
           isAdviser()
           && resource.data.adviserId == request.auth.uid
+          && resource.data.get('adviserStatus', 'accepted') == 'accepted'
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['feedback'])
           && request.resource.data.feedback is list
           && request.resource.data.feedback.hasAll(resource.data.get('feedback', []))
@@ -296,10 +337,12 @@ service cloud.firestore {
           && getAfter(/databases/$(database)/documents/fileContents/$(request.resource.data.submissionFileId)/chunks/0).data.index == 0
           && getAfter(/databases/$(database)/documents/fileContents/$(request.resource.data.submissionFileId)/chunks/0).data.uploadedBy == request.auth.uid
           && get(/databases/$(database)/documents/projects/$(resource.data.projectId)).data.get('adviserId', '') != ''
+          && get(/databases/$(database)/documents/projects/$(resource.data.projectId)).data.get('adviserStatus', 'accepted') == 'accepted'
         )
         || (
           isAdviser()
           && get(/databases/$(database)/documents/projects/$(resource.data.projectId)).data.get('adviserId', '') == request.auth.uid
+          && get(/databases/$(database)/documents/projects/$(resource.data.projectId)).data.get('adviserStatus', 'accepted') == 'accepted'
           && resource.data.get('submissionStatus', '') == 'pending'
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'status', 'completedAt', 'submissionStatus', 'reviewedAt', 'reviewedBy', 'reviewComment'
@@ -347,6 +390,7 @@ service cloud.firestore {
           || (
             isAdviser()
             && get(/databases/$(database)/documents/projects/$(request.resource.data.projectId)).data.get('adviserId', '') == request.auth.uid
+            && get(/databases/$(database)/documents/projects/$(request.resource.data.projectId)).data.get('adviserStatus', 'accepted') == 'accepted'
           )
         );
       allow update, delete: if false;
@@ -375,6 +419,7 @@ service cloud.firestore {
             && getAfter(/databases/$(database)/documents/tasks/$(request.resource.data.taskId)).data.assigneeId == request.auth.uid
             && getAfter(/databases/$(database)/documents/tasks/$(request.resource.data.taskId)).data.projectId == request.resource.data.projectId
             && get(/databases/$(database)/documents/projects/$(request.resource.data.projectId)).data.get('adviserId', '') == request.resource.data.userId
+            && get(/databases/$(database)/documents/projects/$(request.resource.data.projectId)).data.get('adviserStatus', 'accepted') == 'accepted'
           )
           || (
             request.resource.data.kind == 'task_reviewed'
@@ -384,6 +429,22 @@ service cloud.firestore {
             && getAfter(/databases/$(database)/documents/tasks/$(request.resource.data.taskId)).data.projectId == request.resource.data.projectId
             && getAfter(/databases/$(database)/documents/tasks/$(request.resource.data.taskId)).data.assigneeId == request.resource.data.userId
             && get(/databases/$(database)/documents/projects/$(request.resource.data.projectId)).data.get('adviserId', '') == request.auth.uid
+            && get(/databases/$(database)/documents/projects/$(request.resource.data.projectId)).data.get('adviserStatus', 'accepted') == 'accepted'
+          )
+          || (
+            request.resource.data.kind == 'project_request'
+            && request.resource.data.projectId is string
+            && getAfter(/databases/$(database)/documents/projects/$(request.resource.data.projectId)).data.leaderId == request.auth.uid
+            && getAfter(/databases/$(database)/documents/projects/$(request.resource.data.projectId)).data.get('adviserId', '') == request.resource.data.userId
+            && getAfter(/databases/$(database)/documents/projects/$(request.resource.data.projectId)).data.get('adviserStatus', '') == 'pending'
+          )
+          || (
+            request.resource.data.kind == 'project_request_reviewed'
+            && request.resource.data.projectId is string
+            && get(/databases/$(database)/documents/projects/$(request.resource.data.projectId)).data.get('adviserId', '') == request.auth.uid
+            && get(/databases/$(database)/documents/projects/$(request.resource.data.projectId)).data.get('adviserStatus', '') == 'pending'
+            && get(/databases/$(database)/documents/projects/$(request.resource.data.projectId)).data.leaderId == request.resource.data.userId
+            && getAfter(/databases/$(database)/documents/projects/$(request.resource.data.projectId)).data.get('adviserStatus', '') in ['accepted', 'declined']
           )
         );
       allow update: if signedIn()

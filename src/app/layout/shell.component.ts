@@ -1256,22 +1256,28 @@ export class ShellComponent {
         read: true
       }));
 
-    const account = this.data.notifications().map(item => ({
-      id: `notification-${item.id}`,
-      title: item.title,
-      description: item.body,
-      route: item.kind === 'task_submission' || item.kind === 'task_reviewed' ? '/tasks' : '/profile',
-      queryParams: item.projectId && item.taskId
-        ? {
-            projectId: item.projectId,
-            taskId: item.taskId,
-            ...(item.kind === 'task_submission' ? { review: 'pending' } : {})
-          }
-        : undefined,
-      date: item.createdAt,
-      notificationId: item.id,
-      read: item.read
-    }));
+    const account = this.data.notifications().map(item => {
+      const isTaskNotice = item.kind === 'task_submission' || item.kind === 'task_reviewed';
+      const isProjectNotice = item.kind === 'project_request' || item.kind === 'project_request_reviewed';
+      return {
+        id: `notification-${item.id}`,
+        title: item.title,
+        description: item.body,
+        route: isTaskNotice ? '/tasks' : isProjectNotice ? '/projects' : '/profile',
+        queryParams: isProjectNotice && item.projectId
+          ? { projectId: item.projectId }
+          : item.projectId && item.taskId
+            ? {
+                projectId: item.projectId,
+                taskId: item.taskId,
+                ...(item.kind === 'task_submission' ? { review: 'pending' } : {})
+              }
+            : undefined,
+        date: item.createdAt,
+        notificationId: item.id,
+        read: item.read
+      };
+    });
 
     return [...account, ...due, ...activity]
       .sort((a, b) => b.date.localeCompare(a.date))

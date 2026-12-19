@@ -6,7 +6,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { DataService, MAX_SHARED_FILE_BYTES } from '../../core/services/data.service';
 import { AuthService } from '../../core/services/auth.service';
 import { ModalDialogDirective } from '../../core/directives/modal-dialog.directive';
-import { FileItem, Task, TaskStatus, TaskSubmissionStatus, User, UserRole } from '../../core/models/models';
+import { FileItem, Task, TaskStatus, TaskSubmissionStatus, User, UserRole, adviserRequestState } from '../../core/models/models';
 import { dueSortKey, formatTime, isValidTime } from '../../core/utils/date-time';
 
 /** Sort order for the task list: high first, then medium, then low. */
@@ -971,10 +971,8 @@ export class TasksComponent {
         );
       }
       if (this.auth.hasRole('adviser')) {
-        return (
-          this.data.projects().find((project) => project.id === task.projectId)
-            ?.adviserId === user.id
-        );
+        const project = this.data.projects().find((item) => item.id === task.projectId);
+        return project?.adviserId === user.id && adviserRequestState(project) === 'accepted';
       }
       return task.assigneeId === user.id;
     });
@@ -1140,7 +1138,8 @@ export class TasksComponent {
     const user = this.auth.user();
     if (!user) return false;
     const project = this.data.projects().find((item) => item.id === task.projectId);
-    return project?.adviserId === user.id || project?.leaderId === user.id;
+    return project?.leaderId === user.id
+      || (project?.adviserId === user.id && adviserRequestState(project) === 'accepted');
   }
 
   reviewOpen(task: Task): boolean {

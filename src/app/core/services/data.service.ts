@@ -2,6 +2,7 @@ import { effect, Injectable, signal, computed } from '@angular/core';
 import {
   arrayUnion,
   collection,
+  deleteField,
   doc,
   getDoc,
   getDocs,
@@ -13,6 +14,7 @@ import {
   updateDoc,
   where,
   writeBatch,
+  type UpdateData,
   type WriteBatch,
   type DocumentData,
   type QueryDocumentSnapshot,
@@ -20,6 +22,7 @@ import {
 } from 'firebase/firestore';
 import {
   Activity,
+  AdviserRequestStatus,
   AppNotification,
   AuditRecord,
   ContributionSummary,
@@ -32,6 +35,7 @@ import {
   TaskSubmissionStatus,
   TaskComment,
   User,
+  adviserRequestState,
 } from '../models/models';
 import { AuthService, isAllowedEmail } from './auth.service';
 import { LocalFileStoreService } from './local-file-store.service';
@@ -91,6 +95,17 @@ export class DataService {
       this._notifications().filter((notification) => !notification.read).length,
   );
 
+  /** Projects the signed-in user actively works in; pending adviser requests are excluded. */
+  private readonly scopedProjects = computed(() => {
+    const projects = this._projects();
+    if (this.auth.user()?.role === 'adviser') {
+      return projects.filter(
+        (project) => adviserRequestState(project) !== 'pending',
+      );
+    }
+    return projects;
+  });
+
   readonly visibleTeamMembers = computed(() => {
     const user = this.auth.user();
     const team = this._team().filter(
@@ -101,7 +116,7 @@ export class DataService {
     if (user.role === 'student')
       return team.filter((member) => member.id === user.id);
     const memberIds = new Set(
-      this._projects().flatMap((project) => [
+      this.scopedProjects().flatMap((project) => [
         ...project.memberIds,
         project.leaderId,
       ]),
@@ -111,18 +126,17 @@ export class DataService {
 
   readonly stats = computed(() => {
     const user = this.auth.user();
+    const projects = this.scopedProjects();
+    const projectIds = new Set(projects.map((project) => project.id));
     const participants = new Set(
-      this._projects().flatMap((project) => [
-        ...project.memberIds,
-        project.leaderId,
-      ]),
+      projects.flatMap((project) => [...project.memberIds, project.leaderId]),
     );
     const tasks =
       user?.role === 'student'
         ? this._tasks().filter((task) => task.assigneeId === user.id)
-        : this._tasks();
+        : this._tasks().filter((task) => projectIds.has(task.projectId));
     return {
-      totalProjects: this._projects().length,
+      totalProjects: projects.length,
       completedTasks: tasks.filter((task) => task.status === 'completed')
         .length,
       pendingTasks: tasks.filter((task) => task.status !== 'completed').length,
@@ -137,7 +151,12 @@ export class DataService {
   });
 
   readonly workload = computed(() => {
-    const tasks = this._tasks();
+    const projectIds = new Set(
+      this.scopedProjects().map((project) => project.id),
+    );
+    const tasks = this._tasks().filter((task) =>
+      projectIds.has(task.projectId),
+    );
     const activeTasks = tasks.filter((task) => task.status !== 'completed');
     const team = this.visibleTeamMembers();
     const total = activeTasks.length;
@@ -155,7 +174,17 @@ export class DataService {
 
   readonly contributions = computed<ContributionSummary[]>(() => {
     const currentUser = this.auth.user();
-    const projects = this._projects();
+    const projects = this.scopedProjects();
+    const projectIds = new Set(projects.map((project) => project.id));
+    const tasks = this._tasks().filter((task) =>
+      projectIds.has(task.projectId),
+    );
+    const files = this._files().filter((file) =>
+      projectIds.has(file.projectId),
+    );
+    const activities = this._activities().filter(
+      (activity) => !activity.projectId || projectIds.has(activity.projectId),
+    );
     const isAdmin = currentUser?.role === 'admin';
     const participantIds = new Set(
       projects.flatMap((project) => [...project.memberIds, project.leaderId]),
@@ -167,14 +196,13 @@ export class DataService {
     });
     return participants.map((user) => ({
       user,
-      assignedTasks: this._tasks().filter((task) => task.assigneeId === user.id)
-        .length,
-      completedTasks: this._tasks().filter(
+      assignedTasks: tasks.filter((task) => task.assigneeId === user.id).length,
+      completedTasks: tasks.filter(
         (task) => task.assigneeId === user.id && task.status === 'completed',
       ).length,
-      filesUploaded: this._files().filter((file) => file.uploadedBy === user.id)
+      filesUploaded: files.filter((file) => file.uploadedBy === user.id)
         .length,
-      recordedActivities: this._activities().filter(
+      recordedActivities: activities.filter(
         (activity) => activity.userId === user.id,
       ).length,
     }));
@@ -289,7 +317,15 @@ export class DataService {
 
           if (snapshot.metadata.hasPendingWrites) return;
 
-          const ids = projects.map((project) => project.id);
+          // Pending adviser requests only carry the project list entry; tasks,
+          // files, comments and activities stay hidden until the adviser accepts.
+          const relatedProjects =
+            currentUser.role === 'adviser'
+              ? projects.filter(
+                  (project) => adviserRequestState(project) === 'accepted',
+                )
+              : projects;
+          const ids = relatedProjects.map((project) => project.id);
           const nextKey = ids.join('|');
           if (nextKey === relatedProjectIds) return;
           relatedProjectIds = nextKey;
@@ -362,7 +398,8 @@ export class DataService {
       (project) =>
         project.memberIds.includes(userId) ||
         project.leaderId === userId ||
-        project.adviserId === userId,
+        (project.adviserId === userId &&
+          adviserRequestState(project) === 'accepted'),
     );
   }
 
@@ -378,22 +415,43 @@ export class DataService {
     if (project.leaderId !== actor.id) {
       throw new Error('The signed-in project leader must own the project.');
     }
-    const createdAt = new Date().toISOString().slice(0, 10);
-    const batch = writeBatch(firestore);
-    batch.set(doc(collection(firestore, 'projects')), {
+    const adviserId = (project.adviserId ?? '').trim();
+    const adviser = adviserId ? this.requireActiveAdviser(adviserId) : null;
+    const now = new Date().toISOString();
+    const createdAt = now.slice(0, 10);
+    const projectRef = doc(collection(firestore, 'projects'));
+    const record: Record<string, unknown> = {
       ...project,
+      adviserId,
       createdAt,
-    });
+    };
+    delete record['adviserStatus'];
+    if (adviser) record['adviserStatus'] = 'pending';
+    const batch = writeBatch(firestore);
+    batch.set(projectRef, record);
     batch.set(
       doc(collection(firestore, 'auditLogs')),
       this.auditEntry(
         actor,
         'project.created',
-        undefined,
+        projectRef.id,
         project.title,
-        `Created project “${project.title}”.`,
+        adviser
+          ? `Created project “${project.title}” and requested ${adviser.name} as adviser.`
+          : `Created project “${project.title}”.`,
       ),
     );
+    if (adviser) {
+      batch.set(doc(collection(firestore, 'notifications')), {
+        userId: adviser.id,
+        kind: 'project_request',
+        title: 'New project advising request',
+        body: `${actor.name} requested you as adviser for “${project.title}”. Accept or decline the request.`,
+        projectId: projectRef.id,
+        createdAt: now,
+        read: false,
+      });
+    }
     await batch.commit();
   }
 
@@ -470,6 +528,11 @@ export class DataService {
         'Assign an adviser to this project before submitting work for review.',
       );
     }
+    if (adviserRequestState(project) !== 'accepted') {
+      throw new Error(
+        'Your project’s adviser request must be accepted before submitting work for review.',
+      );
+    }
 
     const now = new Date().toISOString();
     const fileItem: FileItem = {
@@ -524,6 +587,11 @@ export class DataService {
     if (actor.role !== 'adviser' || project?.adviserId !== actor.id) {
       throw new Error(
         'Only this project’s assigned adviser can review the submission.',
+      );
+    }
+    if (adviserRequestState(project) !== 'accepted') {
+      throw new Error(
+        'Accept the project advising request before reviewing submissions.',
       );
     }
     if (task.submissionStatus !== 'pending') {
@@ -652,7 +720,9 @@ export class DataService {
     if (!project) throw new Error('You do not have access to this project.');
 
     const canReview =
-      project.leaderId === actor.id || project.adviserId === actor.id;
+      project.leaderId === actor.id ||
+      (project.adviserId === actor.id &&
+        adviserRequestState(project) === 'accepted');
     if (!canReview)
       throw new Error(
         'Only advisers and project leaders can comment on tasks.',
@@ -768,7 +838,9 @@ export class DataService {
     const isProjectLeader =
       actor.role === 'project_leader' && project.leaderId === actor.id;
     const isAssignedAdviser =
-      actor.role === 'adviser' && project.adviserId === actor.id;
+      actor.role === 'adviser' &&
+      project.adviserId === actor.id &&
+      adviserRequestState(project) === 'accepted';
     const allowedProjectLeaderChanges = [
       'title',
       'description',
@@ -792,12 +864,41 @@ export class DataService {
       Object.keys(changes).length > 0 &&
       Object.keys(changes).every((key) => allowedAdviserChanges.includes(key));
     if (!leaderChange && !adviserOnlyChange) {
+      if (
+        actor.role === 'adviser' &&
+        project.adviserId === actor.id &&
+        adviserRequestState(project) === 'pending'
+      ) {
+        throw new Error(
+          'Accept the project advising request before updating this project.',
+        );
+      }
       throw new Error(
         'Only the project leader or assigned adviser can update this project.',
       );
     }
+
+    const update: UpdateData<DocumentData> = { ...changes };
+    delete update['adviserStatus'];
+    let requestedAdviser: User | null = null;
+    if (isProjectLeader && 'adviserId' in changes) {
+      const nextAdviserId = (changes.adviserId ?? '').trim();
+      if (nextAdviserId === (project.adviserId ?? '')) {
+        delete update['adviserId'];
+      } else {
+        update['adviserId'] = nextAdviserId;
+        if (nextAdviserId) {
+          requestedAdviser = this.requireActiveAdviser(nextAdviserId);
+          update['adviserStatus'] = 'pending';
+        } else if (project.adviserStatus !== undefined) {
+          update['adviserStatus'] = deleteField();
+        }
+      }
+    }
+    if (!Object.keys(update).length) return;
+
     const batch = writeBatch(firestore);
-    batch.update(doc(firestore, 'projects', projectId), changes);
+    batch.update(doc(firestore, 'projects', projectId), update);
     batch.set(
       doc(collection(firestore, 'auditLogs')),
       this.auditEntry(
@@ -805,9 +906,77 @@ export class DataService {
         'project.updated',
         projectId,
         project?.title,
-        `Updated ${project?.title ?? 'project'}: ${Object.keys(changes).join(', ')}.`,
+        requestedAdviser
+          ? `Requested ${requestedAdviser.name} as adviser for “${project.title}”.`
+          : `Updated ${project?.title ?? 'project'}: ${Object.keys(changes).join(', ')}.`,
       ),
     );
+    if (requestedAdviser) {
+      batch.set(doc(collection(firestore, 'notifications')), {
+        userId: requestedAdviser.id,
+        kind: 'project_request',
+        title: 'New project advising request',
+        body: `${actor.name} requested you as adviser for “${project.title}”. Accept or decline the request.`,
+        projectId,
+        createdAt: new Date().toISOString(),
+        read: false,
+      });
+    }
+    await batch.commit();
+  }
+
+  /**
+   * The invited adviser accepts or declines the project leader's request.
+   * Declining clears the adviser assignment so the leader can invite someone else.
+   */
+  async respondToProjectRequest(
+    projectId: string,
+    decision: Exclude<AdviserRequestStatus, 'pending'>,
+  ): Promise<void> {
+    const actor = this.requireUser();
+    const project = this._projects().find((item) => item.id === projectId);
+    if (!project) throw new Error('Project request is no longer available.');
+    if (actor.role !== 'adviser' || project.adviserId !== actor.id) {
+      throw new Error('Only the invited adviser can respond to this request.');
+    }
+    if (adviserRequestState(project) !== 'pending') {
+      throw new Error('This adviser request has already been answered.');
+    }
+
+    const now = new Date().toISOString();
+    const update: UpdateData<DocumentData> = { adviserStatus: decision };
+    if (decision === 'declined') update['adviserId'] = '';
+    const batch = writeBatch(firestore);
+    batch.update(doc(firestore, 'projects', projectId), update);
+    batch.set(
+      doc(collection(firestore, 'auditLogs')),
+      this.auditEntry(
+        actor,
+        decision === 'accepted'
+          ? 'project.adviser_accepted'
+          : 'project.adviser_declined',
+        projectId,
+        project.title,
+        decision === 'accepted'
+          ? `Accepted the adviser request for “${project.title}”.`
+          : `Declined the adviser request for “${project.title}”.`,
+      ),
+    );
+    batch.set(doc(collection(firestore, 'notifications')), {
+      userId: project.leaderId,
+      kind: 'project_request_reviewed',
+      title:
+        decision === 'accepted'
+          ? 'Adviser accepted your project'
+          : 'Adviser declined your project',
+      body:
+        decision === 'accepted'
+          ? `${actor.name} accepted your request to advise “${project.title}”.`
+          : `${actor.name} declined your request to advise “${project.title}”. Choose another adviser to continue.`,
+      projectId,
+      createdAt: now,
+      read: false,
+    });
     await batch.commit();
   }
 
@@ -822,6 +991,11 @@ export class DataService {
     ) {
       throw new Error(
         'Only the project’s assigned adviser can add official feedback.',
+      );
+    }
+    if (adviserRequestState(project) !== 'accepted') {
+      throw new Error(
+        'Accept the project advising request before adding feedback.',
       );
     }
     if (!message || message.length > MAX_TASK_COMMENT_LENGTH) {
@@ -1550,7 +1724,12 @@ export class DataService {
   }
 
   private rebuildDeadlines(): void {
-    const projectDeadlines: DeadlineItem[] = this._projects()
+    const projects = this._projects().filter((project) => {
+      if (this.auth.user()?.role !== 'adviser') return true;
+      return adviserRequestState(project) !== 'pending';
+    });
+    const projectIds = new Set(projects.map((project) => project.id));
+    const projectDeadlines: DeadlineItem[] = projects
       .filter((project) => project.status !== 'completed' && !!project.deadline)
       .map((project) => ({
         id: `project-${project.id}`,
@@ -1562,7 +1741,9 @@ export class DataService {
         type: 'report',
       }));
     const taskDeadlines: DeadlineItem[] = this._tasks()
-      .filter((task) => task.status !== 'completed')
+      .filter(
+        (task) => task.status !== 'completed' && projectIds.has(task.projectId),
+      )
       .map((task) => ({
         id: task.id,
         projectId: task.projectId,
@@ -1581,6 +1762,17 @@ export class DataService {
         ),
       ),
     );
+  }
+
+  private requireActiveAdviser(adviserId: string): User {
+    const adviser = this._team().find(
+      (member) =>
+        member.id === adviserId &&
+        member.role === 'adviser' &&
+        member.isActive !== false,
+    );
+    if (!adviser) throw new Error('Choose an active adviser for this project.');
+    return adviser;
   }
 
   private requireUser(): User {
