@@ -1,4 +1,4 @@
-import { Component, computed, effect, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -13,6 +13,7 @@ import { formatTime } from '../../core/utils/date-time';
   selector: 'app-projects',
   standalone: true,
   imports: [CommonModule, FormsModule, RouterLink, ModalDialogDirective],
+  changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="page-head">
       <div>

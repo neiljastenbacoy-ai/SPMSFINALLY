@@ -871,7 +871,12 @@ export class DataService {
     );
     const chunkSnapshots = await Promise.all(
       relatedSnapshots[2].docs.map((record) =>
-        getDocs(collection(firestore, 'fileContents', record.id, 'chunks')),
+        getDocs(
+          query(
+            collection(firestore, 'fileContents', record.id, 'chunks'),
+            where('projectId', '==', projectId),
+          ),
+        ),
       ),
     );
     const cleanupRefs = [
@@ -1023,14 +1028,17 @@ export class DataService {
       const chunkSnapshot = await getDocs(
         query(
           collection(firestore, 'fileContents', file.id, 'chunks'),
-          orderBy('index'),
+          where('projectId', '==', file.projectId),
         ),
       );
       if (chunkSnapshot.size !== chunkCount) {
         throw new Error('The stored file is incomplete.');
       }
 
-      const decodedChunks = chunkSnapshot.docs.map((record, index) => {
+      const orderedChunks = chunkSnapshot.docs
+        .slice()
+        .sort((a, b) => Number(a.id) - Number(b.id));
+      const decodedChunks = orderedChunks.map((record, index) => {
         const chunk = record.data();
         if (
           record.id !== String(index) ||
@@ -1094,7 +1102,10 @@ export class DataService {
     if (!file) throw new Error('File is no longer available.');
     const project = this._projects().find((item) => item.id === file.projectId);
     const contentChunks = await getDocs(
-      collection(firestore, 'fileContents', fileId, 'chunks'),
+      query(
+        collection(firestore, 'fileContents', fileId, 'chunks'),
+        where('projectId', '==', file.projectId),
+      ),
     );
     const batch = writeBatch(firestore);
     batch.delete(doc(firestore, 'files', fileId));

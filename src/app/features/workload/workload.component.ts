@@ -1,7 +1,6 @@
-import { Component, computed, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { DataService } from '../../core/services/data.service';
 
@@ -9,6 +8,7 @@ import { DataService } from '../../core/services/data.service';
   selector: 'app-workload',
   standalone: true,
   imports: [CommonModule, RouterLink],
+  changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <header class="page-head">
       <div><p class="eyebrow">PROJECT LEADERSHIP</p><h1>Team workload</h1></div>

@@ -800,8 +800,6 @@ app-login {
     letter-spacing: .14em;
     line-height: 1.2;
     text-transform: uppercase;
-    backdrop-filter: blur(6px);
-    -webkit-backdrop-filter: blur(6px);
   }
   .showcase-kicker i {
     width: 7px;
@@ -1130,9 +1128,7 @@ app-login {
     padding: .55rem .6rem;
     border: 1px solid rgba(255, 255, 255, .18);
     border-radius: 14px;
-    background: rgba(255, 255, 255, .1);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
+    background: rgba(255, 255, 255, .13);
   }
   .point-icon {
     display: grid;

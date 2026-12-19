@@ -1,4 +1,4 @@
-import { Component, ElementRef, HostListener, afterNextRender, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, HostListener, NgZone, afterNextRender, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { ThemeService } from '../../core/services/theme.service';
 
@@ -101,11 +101,15 @@ const ICONS: Record<Exclude<IconKey, RoleKey>, string[]> = {
   standalone: true,
   imports: [RouterLink],
   templateUrl: './welcome.component.html',
+  changeDetection: ChangeDetectionStrategy.OnPush,
   host: { '[class.reveal-ready]': 'revealReady()' },
 })
 export class WelcomeComponent {
   readonly theme = inject(ThemeService);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly zone = inject(NgZone);
+  private readonly destroyRef = inject(DestroyRef);
+  private scrollFrame = 0;
 
   readonly year = new Date().getFullYear();
   readonly scrolled = signal(false);
@@ -296,18 +300,14 @@ export class WelcomeComponent {
 
   constructor() {
     afterNextRender(() => {
-      this.updateScrollState();
+      this.setupScrollSpy();
+      this.syncScrollState();
       this.setupReveal();
     });
   }
 
   iconPaths(name: IconKey): string[] {
     return name in ICONS ? ICONS[name as Exclude<IconKey, RoleKey>] : ROLE_PATHS[name as RoleKey];
-  }
-
-  @HostListener('window:scroll')
-  onWindowScroll(): void {
-    this.updateScrollState();
   }
 
   @HostListener('document:keydown.escape')
@@ -352,9 +352,35 @@ export class WelcomeComponent {
     this.openFaq.update((current) => (current === index ? null : index));
   }
 
-  private updateScrollState(): void {
+  /**
+   * Scroll state is read at most once per animation frame outside Angular's
+   * zone, and change detection only runs when the header state or the active
+   * section actually changes. This keeps landing-page scrolling at 60fps.
+   */
+  private setupScrollSpy(): void {
+    const view = this.host.nativeElement.ownerDocument.defaultView;
+    if (!view) return;
+    const onScroll = () => {
+      if (this.scrollFrame) return;
+      this.scrollFrame = view.requestAnimationFrame(() => {
+        this.scrollFrame = 0;
+        this.syncScrollState();
+      });
+    };
+    this.zone.runOutsideAngular(() => {
+      view.addEventListener('scroll', onScroll, { passive: true });
+      view.addEventListener('resize', onScroll, { passive: true });
+    });
+    this.destroyRef.onDestroy(() => {
+      view.removeEventListener('scroll', onScroll);
+      view.removeEventListener('resize', onScroll);
+      if (this.scrollFrame) view.cancelAnimationFrame(this.scrollFrame);
+    });
+  }
+
+  private syncScrollState(): void {
     const y = window.scrollY;
-    this.scrolled.set(y > 24);
+    const nextScrolled = y > 24;
     const probe = y + 150;
     let current: string = 'home';
     for (const id of this.sectionIds) {
@@ -366,7 +392,13 @@ export class WelcomeComponent {
     if (y + window.innerHeight >= document.documentElement.scrollHeight - 4) {
       current = this.sectionIds[this.sectionIds.length - 1];
     }
-    this.activeSection.set(current);
+    if (this.scrolled() === nextScrolled && this.activeSection() === current) {
+      return;
+    }
+    this.zone.run(() => {
+      this.scrolled.set(nextScrolled);
+      this.activeSection.set(current);
+    });
   }
 
   private setupReveal(): void {
@@ -391,5 +423,6 @@ export class WelcomeComponent {
       { rootMargin: '0px 0px -8% 0px', threshold: 0.08 },
     );
     nodes.forEach((node) => observer.observe(node));
+    this.destroyRef.onDestroy(() => observer.disconnect());
   }
 }

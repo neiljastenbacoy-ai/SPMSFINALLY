@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { AuthService, isAllowedEmail } from '../../core/services/auth.service';
@@ -12,6 +12,7 @@ type RegistrationRole = 'student' | 'adviser';
   selector: 'app-login',
   standalone: true,
   imports: [FormsModule, RouterLink],
+  changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './login.component.html'
 })
 export class LoginComponent {

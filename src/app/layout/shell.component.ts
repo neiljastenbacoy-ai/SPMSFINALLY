@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
@@ -49,6 +49,7 @@ const ICON_PATHS: Record<string, string> = {
   selector: 'app-shell',
   standalone: true,
   imports: [CommonModule, FormsModule, RouterOutlet, RouterLink, RouterLinkActive],
+  changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="shell" (click)="closeNotificationsOnOutside($event)" (keydown.escape)="notificationsOpen.set(false)">
       <button class="mobile-menu" type="button" (click)="mobileMenu.set(!mobileMenu())" [attr.aria-expanded]="mobileMenu()" aria-label="Open menu"><svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="iconPath('menu')"></path></svg></button>
@@ -1002,8 +1003,7 @@ const ICON_PATHS: Record<string, string> = {
         inset: 0;
         z-index: 50;
         border: 0;
-        background: rgba(12,20,15,.5);
-        backdrop-filter: blur(2px);
+        background: rgba(12,20,15,.55);
       }
 
       .topbar {

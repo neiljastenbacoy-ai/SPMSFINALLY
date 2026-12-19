@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
@@ -11,6 +11,7 @@ import { formatTime } from '../../core/utils/date-time';
   selector: 'app-dashboard',
   standalone: true,
   imports: [CommonModule, FormsModule, RouterLink],
+  changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (isAdmin()) {
       <section class="admin-dashboard">
@@ -446,7 +447,7 @@ import { formatTime } from '../../core/utils/date-time';
       <div class="panel">
         <div class="panel-head">
           <div><h3>My projects</h3><span class="panel-subtitle">Progress by project</span></div>
-          <select class="select-sm" [(ngModel)]="projectStatusFilter" aria-label="Filter projects by status">
+          <select class="select-sm" [ngModel]="projectStatusFilter()" (ngModelChange)="projectStatusFilter.set($event)" aria-label="Filter projects by status">
             <option value="all">All status</option>
             <option value="ongoing">In progress</option>
             <option value="completed">Completed</option>
@@ -1442,32 +1443,33 @@ export class DashboardComponent {
       .sort((a, b) => (a.deadline ?? '9999-12-31').localeCompare(b.deadline ?? '9999-12-31'))
       .slice(0, 5);
   });
-  projectStatusFilter = 'all';
+  readonly projectStatusFilter = signal<'all' | Project['status']>('all');
 
-  myProjects = computed(() => {
+  readonly myProjects = computed(() => {
     const uid = this.auth.user()?.id;
     if (this.isAdmin() || !uid) return this.data.projects();
     return this.data.getProjectsByUser(uid);
   });
 
-  filteredProjects() {
-    if (this.projectStatusFilter === 'all') return this.myProjects();
-    return this.myProjects().filter(project => project.status === this.projectStatusFilter);
-  }
+  readonly filteredProjects = computed(() => {
+    const status = this.projectStatusFilter();
+    const projects = this.myProjects();
+    return status === 'all' ? projects : projects.filter(project => project.status === status);
+  });
 
-  recentActivities() {
-    return this.activities().slice()
+  readonly recentActivities = computed(() =>
+    this.activities().slice()
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-      .slice(0, 5);
-  }
+      .slice(0, 5)
+  );
 
-  completedTaskCount(): number {
-    return this.data.tasks().filter(task => task.status === 'completed').length;
-  }
+  readonly completedTaskCount = computed(() =>
+    this.data.tasks().filter(task => task.status === 'completed').length
+  );
 
-  pendingTaskCount(): number {
-    return this.data.tasks().filter(task => task.status !== 'completed').length;
-  }
+  readonly pendingTaskCount = computed(() =>
+    this.data.tasks().filter(task => task.status !== 'completed').length
+  );
 
   async reviewAdviserRegistration(
     applicant: User,
@@ -1592,13 +1594,13 @@ export class DashboardComponent {
     }
   }
 
-  adminStudentCount(): number {
-    return this.data.team().filter(user => user.role === 'student').length;
-  }
+  readonly adminStudentCount = computed(() =>
+    this.data.team().filter(user => user.role === 'student').length
+  );
 
-  adminAdviserCount(): number {
-    return this.data.team().filter(user => user.role === 'adviser').length;
-  }
+  readonly adminAdviserCount = computed(() =>
+    this.data.team().filter(user => user.role === 'adviser').length
+  );
 
   adviserProjectTaskCount(projectId: string): number {
     return this.adviserTasks().filter(task => task.projectId === projectId).length;
@@ -1620,7 +1622,7 @@ export class DashboardComponent {
     };
   }
 
-  projectStatusCounts(): Array<{ status: string; label: string; count: number; percent: number }> {
+  readonly projectStatusCounts = computed<Array<{ status: string; label: string; count: number; percent: number }>>(() => {
     const projects = this.myProjects();
     const today = new Date().toISOString().slice(0, 10);
     const statuses = [
@@ -1646,9 +1648,9 @@ export class DashboardComponent {
         percent: projects.length ? Math.round((count / projects.length) * 100) : 0
       };
     });
-  }
+  });
 
-  teamSummary(): Array<{ user: { id: string; name: string; role: string }; value: string }> {
+  readonly teamSummary = computed<Array<{ user: { id: string; name: string; role: string }; value: string }>>(() => {
     if (this.isAdmin()) {
       return this.data.team().slice(0, 5).map(user => ({
         user,
@@ -1665,7 +1667,7 @@ export class DashboardComponent {
       user: item.user,
       value: `${item.completedTasks}/${item.assignedTasks} done`
     }));
-  }
+  });
 
   statusLabel(s: string): string {
     if (s === 'on_hold') return 'On hold';
