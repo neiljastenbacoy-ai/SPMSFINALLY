@@ -1047,22 +1047,6 @@ h1 em {
 }
 .footer-brand .brand { margin-bottom: .85rem; }
 .footer-brand > p { max-width: 360px; margin: 0; color: var(--rail-muted); font-size: .78rem; line-height: 1.65; }
-.footer-campus { display: flex; align-items: center; gap: .65rem; margin-top: 1.1rem; color: var(--rail-muted); font-size: .66rem; line-height: 1.5; }
-.campus-mark {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 42px;
-  height: 42px;
-  border-radius: 50%;
-  background: var(--btn-gradient, var(--blue));
-  color: #fff;
-  font-family: var(--font-mono);
-  font-size: .52rem;
-  font-weight: 700;
-  letter-spacing: .04em;
-  box-shadow: var(--shadow-sm);
-}
 .footer-col { display: flex; flex-direction: column; align-items: flex-start; gap: .5rem; }
 .footer-col strong {
   margin-bottom: .2rem;
