@@ -58,7 +58,9 @@ export class LoginComponent {
       this.isRegistering.set(true);
     }
     void this.auth.ready.then(() => {
-      if (this.auth.isLoggedIn()) void this.router.navigate(['/dashboard']);
+      if (this.auth.isLoggedIn()) {
+        void this.router.navigate([this.auth.emailVerified() ? '/dashboard' : '/verify-email']);
+      }
     });
   }
 
@@ -192,16 +194,19 @@ export class LoginComponent {
           undefined,
           role === 'adviser' ? this.specialization : undefined
         );
-        if (registrationResult === 'pending') {
+        if (registrationResult.status === 'pending') {
+          const verificationNote = registrationResult.verificationEmailSent
+            ? ' We also sent a verification link to your email—open it before signing in.'
+            : '';
           this.returnToSignInWithNotice(
-            `Adviser application received for ${this.email.trim()}. You can sign in once an administrator approves your account.`
+            `Adviser application received for ${this.email.trim()}. You can sign in once an administrator approves your account.${verificationNote}`
           );
           return;
         }
       } else {
         await this.auth.login(this.email, this.password);
       }
-      await this.router.navigate(['/dashboard']);
+      await this.router.navigate([this.auth.emailVerified() ? '/dashboard' : '/verify-email']);
     } catch (error) {
       const code = (error as { code?: string })?.code;
       this.fail(this.firebaseErrorMessage(error), this.fieldForAuthError(code));

@@ -4,6 +4,8 @@ import {
   createUserWithEmailAndPassword,
   deleteUser,
   onAuthStateChanged,
+  reload,
+  sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signOut,
@@ -38,12 +40,16 @@ const isAccountApprovalStatus = (status: unknown): status is AccountApprovalStat
 export class AuthService {
   private readonly _user = signal<User | null>(null);
   private readonly _initialized = signal(false);
+  private readonly _emailVerified = signal(false);
+  private readonly _verificationEmailSent = signal(false);
   private profileUnsubscribe: Unsubscribe | null = null;
   private registrationBarrier: Promise<void> | null = null;
   private resolveReady!: () => void;
   readonly user = this._user.asReadonly();
   readonly isLoggedIn = computed(() => !!this._user());
   readonly role = computed(() => this._user()?.role ?? null);
+  readonly emailVerified = this._emailVerified.asReadonly();
+  readonly verificationEmailSent = this._verificationEmailSent.asReadonly();
   readonly initialized = this._initialized.asReadonly();
   readonly ready = new Promise<void>(resolve => {
     this.resolveReady = resolve;
@@ -66,18 +72,24 @@ export class AuthService {
     try {
       if (!firebaseUser) {
         this._user.set(null);
+        this._emailVerified.set(false);
+        this._verificationEmailSent.set(false);
         return;
       }
       if (firebaseAuth.currentUser?.uid !== firebaseUser.uid) return;
+      this._emailVerified.set(firebaseUser.emailVerified);
       if (!isAllowedEmail(firebaseUser.email ?? '')) {
         this._user.set(null);
+        this._emailVerified.set(false);
         await signOut(firebaseAuth);
         return;
       }
       const profile = await this.loadProfile(firebaseUser.uid, firebaseUser.email, firebaseUser.displayName);
       if (firebaseAuth.currentUser?.uid !== firebaseUser.uid) return;
+      this._emailVerified.set(firebaseUser.emailVerified);
       if (this.accountCannotSignIn(profile)) {
         this._user.set(null);
+        this._emailVerified.set(false);
         await signOut(firebaseAuth);
         return;
       }
@@ -105,6 +117,7 @@ export class AuthService {
       );
     } catch (error) {
       this._user.set(null);
+      this._emailVerified.set(false);
       console.error('Unable to load the signed-in user profile from Firestore.', error);
     } finally {
       this._initialized.set(true);
@@ -114,7 +127,9 @@ export class AuthService {
 
   async login(email: string, password: string): Promise<void> {
     requireAllowedEmail(email);
+    this._verificationEmailSent.set(false);
     const credential = await signInWithEmailAndPassword(firebaseAuth, email.trim(), password);
+    this._emailVerified.set(credential.user.emailVerified);
     const profile = await this.loadProfile(
       credential.user.uid,
       credential.user.email,
@@ -122,6 +137,7 @@ export class AuthService {
     );
     if (this.accountCannotSignIn(profile)) {
       await signOut(firebaseAuth);
+      this._emailVerified.set(false);
       if (profile.approvalStatus === 'pending') {
         throw Object.assign(new Error('This adviser account is awaiting administrator approval.'), {
           code: 'spms/account-pending'
@@ -137,6 +153,9 @@ export class AuthService {
       });
     }
     this._user.set(profile);
+    if (!credential.user.emailVerified) {
+      await this.sendVerificationEmailBestEffort();
+    }
   }
 
   async register(
@@ -151,8 +170,10 @@ export class AuthService {
     employeeId?: string,
     academicPosition?: string,
     specialization?: string
-  ): Promise<'active' | 'pending'> {
+  ): Promise<{ status: 'active' | 'pending'; verificationEmailSent: boolean }> {
     requireAllowedEmail(email);
+    this._verificationEmailSent.set(false);
+    this._emailVerified.set(false);
     const settings = await getDoc(doc(firestore, 'systemSettings', 'general'));
     if (role === 'student' && settings.exists() && settings.data()['registrationOpen'] === false) {
       throw Object.assign(new Error('Student registration is currently closed.'), {
@@ -197,15 +218,18 @@ export class AuthService {
       batch.set(doc(firestore, 'teamDirectory', user.id), this.toDirectoryEntry(user));
       await batch.commit();
       profileCreated = true;
+      this._emailVerified.set(credential.user.emailVerified);
+      await this.sendVerificationEmailBestEffort();
+      const verificationEmailSent = this._verificationEmailSent();
 
       if (role === 'adviser') {
         this._user.set(null);
         await signOut(firebaseAuth);
-        return 'pending';
+        return { status: 'pending', verificationEmailSent };
       }
 
       this._user.set(user);
-      return 'active';
+      return { status: 'active', verificationEmailSent };
     } catch (error) {
       this._user.set(null);
       if (createdUser && !profileCreated && firebaseAuth.currentUser?.uid === createdUser.uid) {
@@ -247,9 +271,43 @@ export class AuthService {
     await sendPasswordResetEmail(firebaseAuth, email.trim());
   }
 
+  async sendVerificationEmail(): Promise<void> {
+    const firebaseUser = firebaseAuth.currentUser;
+    if (!firebaseUser) {
+      throw Object.assign(new Error('Sign in again to send a verification email.'), {
+        code: 'spms/not-signed-in'
+      });
+    }
+    if (firebaseUser.emailVerified) {
+      this._emailVerified.set(true);
+      return;
+    }
+    await this.sendVerificationMessage(firebaseUser);
+    this._verificationEmailSent.set(true);
+  }
+
+  async refreshEmailVerification(): Promise<boolean> {
+    const firebaseUser = firebaseAuth.currentUser;
+    if (!firebaseUser) return false;
+    await reload(firebaseUser);
+    const verified = firebaseAuth.currentUser?.emailVerified ?? firebaseUser.emailVerified;
+    this._emailVerified.set(verified);
+    if (verified) {
+      this._verificationEmailSent.set(false);
+      try {
+        await firebaseUser.getIdToken(true);
+      } catch (error) {
+        console.warn('Unable to refresh the sign-in token after email verification.', error);
+      }
+    }
+    return verified;
+  }
+
   async logout(): Promise<void> {
     await signOut(firebaseAuth);
     this._user.set(null);
+    this._emailVerified.set(false);
+    this._verificationEmailSent.set(false);
     await this.router.navigate(['/login']);
   }
 
@@ -259,9 +317,14 @@ export class AuthService {
     if (!current || !firebaseUser) throw new Error('You must be signed in to update your profile.');
 
     const patch: Partial<EditableProfile> = { ...changes };
+    const emailChanged = !!patch.email && patch.email !== firebaseUser.email;
     if (patch.email !== undefined) requireAllowedEmail(patch.email);
-    if (patch.email && patch.email !== firebaseUser.email) {
-      await updateEmail(firebaseUser, patch.email.trim());
+    if (emailChanged) {
+      await updateEmail(firebaseUser, patch.email!.trim());
+      this._emailVerified.set(firebaseUser.emailVerified);
+      if (!firebaseUser.emailVerified) {
+        await this.sendVerificationEmailBestEffort();
+      }
     }
 
     if (patch.name) {
@@ -276,12 +339,43 @@ export class AuthService {
       updateDoc(doc(firestore, 'users', current.id), profilePatch),
       setDoc(doc(firestore, 'teamDirectory', current.id), this.toDirectoryEntry(updatedUser), { merge: true })
     ]);
+    this._emailVerified.set(firebaseUser.emailVerified);
     this._user.set(updatedUser);
   }
 
   hasRole(...roles: UserRole[]): boolean {
     const currentRole = this.role();
     return currentRole ? roles.includes(currentRole) : false;
+  }
+
+  private async sendVerificationEmailBestEffort(): Promise<void> {
+    const firebaseUser = firebaseAuth.currentUser;
+    if (!firebaseUser || firebaseUser.emailVerified) return;
+    try {
+      await this.sendVerificationMessage(firebaseUser);
+      this._verificationEmailSent.set(true);
+    } catch (error) {
+      this._verificationEmailSent.set(false);
+      console.error('Unable to send the email verification message.', error);
+    }
+  }
+
+  private async sendVerificationMessage(firebaseUser: FirebaseAuthUser): Promise<void> {
+    const origin = typeof window !== 'undefined' ? window.location.origin : '';
+    if (origin.startsWith('http')) {
+      try {
+        await sendEmailVerification(firebaseUser, {
+          url: `${origin}/verify-email?verified=1`
+        });
+        return;
+      } catch (error) {
+        const code = (error as { code?: string })?.code;
+        if (code !== 'auth/unauthorized-continue-uri' && code !== 'auth/invalid-continue-uri') {
+          throw error;
+        }
+      }
+    }
+    await sendEmailVerification(firebaseUser);
   }
 
   private async loadProfile(uid: string, email: string | null, displayName: string | null): Promise<User> {

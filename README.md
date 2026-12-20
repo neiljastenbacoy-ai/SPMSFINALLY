@@ -4,7 +4,7 @@ Web-based academic project management for students, project leaders, advisers, a
 
 ## Features (from proposal)
 
-- **Account & Authentication** — login, roles (Student, Project Leader, Adviser, Admin), and adviser registration approvals
+- **Account & Authentication** — login, roles (Student, Project Leader, Adviser, Admin), adviser registration approvals, and email verification
 - **Project Management** — create/manage projects, members
 - **Task Management** — assign, track status, complete tasks
 - **Workload Monitoring** — compare assigned load among members
@@ -45,6 +45,14 @@ Responsive SPMS dashboard with project and task summaries, workload, upcoming de
 Projects, tasks, profiles, directory entries, activities, system settings, and audit records are stored in Firestore. Profile photos are resized and stored in the user's Firestore profile. Project file metadata and contents are stored in Firestore, and authorized members of the project can view and download them. Each file is limited to 5 MiB and stored as 512 KiB chunks to stay within Firestore's per-document size limit; uploads and downloads use Firestore quota. Older files saved in a browser's IndexedDB remain available to that account on that browser and can be shared from the File Management page if they are within the size limit. No Firebase Storage bucket is used.
 
 The Firebase CLI must be signed into an account that can access the configured project (`spms-914c4`) before deploying Firestore rules.
+
+## Email verification
+
+- New student and adviser registrations receive a Firebase Authentication verification email automatically; unverified sign-ins resend a link and open the `/verify-email` screen.
+- Unverified accounts (including existing accounts created before this flow) stay on `/verify-email`, where they can resend the link, check verification status (`reload` + token refresh), or sign out. Changing the profile email resets verification and returns the user to that screen.
+- Verification emails link back to `/verify-email?verified=1` so confirmation completes automatically when the app origin is an authorized Firebase Authentication domain; otherwise the screen's check button completes verification.
+- Verification messages use Firebase Authentication's built-in email service (customize them in Firebase Console → Authentication → Templates → Email address verification).
+- Firestore rules intentionally do not require `email_verified` yet, so existing accounts created before this flow can still sign in and verify through the screen. Once active accounts have rolled through verification, add `request.auth.token.email_verified == true` to `signedIn()` and `activeUser()` in `firestore.rules` and deploy the rules to enforce verified email at the database layer.
 
 ## Run
 

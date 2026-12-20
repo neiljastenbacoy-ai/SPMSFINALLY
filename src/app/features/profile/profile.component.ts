@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { Router } from '@angular/router';
 import { AuthService } from '../../core/services/auth.service';
 import { ThemeService } from '../../core/services/theme.service';
 import { ProgramCatalogService } from '../../core/services/program-catalog.service';
@@ -307,6 +308,7 @@ export class ProfileComponent {
   readonly auth = inject(AuthService);
   readonly theme = inject(ThemeService);
   readonly programCatalog = inject(ProgramCatalogService);
+  private readonly router = inject(Router);
   readonly yearLevels = ['1st Year', '2nd Year', '3rd Year', '4th Year', '5th Year'];
   readonly photoPreview = signal<string>('');
   readonly photoError = signal('');
@@ -460,6 +462,11 @@ export class ProfileComponent {
         bio: this.form.bio?.trim() || undefined,
         photoUrl: this.photoPreview()
       });
+      if (!this.auth.emailVerified()) {
+        this.saved.set(false);
+        await this.router.navigate(['/verify-email']);
+        return;
+      }
       this.saved.set(true);
     } catch (error) {
       console.error('Profile update failed.', error);

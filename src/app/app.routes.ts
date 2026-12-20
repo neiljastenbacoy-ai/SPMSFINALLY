@@ -1,5 +1,6 @@
 import { Routes } from '@angular/router';
 import { authGuard } from './core/guards/auth.guard';
+import { emailVerificationGuard } from './core/guards/email-verification.guard';
 import { roleGuard } from './core/guards/role.guard';
 
 export const routes: Routes = [
@@ -10,6 +11,11 @@ export const routes: Routes = [
   {
     path: 'login',
     loadComponent: () => import('./features/auth/login.component').then(m => m.LoginComponent)
+  },
+  {
+    path: 'verify-email',
+    canActivate: [emailVerificationGuard],
+    loadComponent: () => import('./features/auth/verify-email.component').then(m => m.VerifyEmailComponent)
   },
   {
     path: '',
