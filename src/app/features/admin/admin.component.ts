@@ -155,7 +155,7 @@ type AccountGroup = 'students' | 'instructors' | 'administrators' | 'all';
         <form (ngSubmit)="saveSettings()" class="settings-form">
           <label>
             Academic year
-            <input name="academicYear" [(ngModel)]="settingsForm.academicYear" placeholder="2026–2027" required />
+            <input name="academicYear" [(ngModel)]="settingsForm.academicYear" maxlength="40" placeholder="2026–2027" required />
           </label>
           <label>
             Current semester
@@ -267,7 +267,7 @@ type AccountGroup = 'students' | 'instructors' | 'administrators' | 'all';
           </header>
           <div class="modal-body account-body">
             <label>Full name
-              <input [(ngModel)]="accountForm.name" name="accountName" autocomplete="name" required autofocus [disabled]="savingAccount()" />
+              <input [(ngModel)]="accountForm.name" name="accountName" maxlength="120" autocomplete="name" required autofocus [disabled]="savingAccount()" />
             </label>
             <div class="modal-readonly">
               <span>Email</span>
@@ -275,7 +275,7 @@ type AccountGroup = 'students' | 'instructors' | 'administrators' | 'all';
             </div>
             @if (accountForm.role === 'student' || accountForm.role === 'project_leader') {
               <label>Student ID
-                <input [(ngModel)]="accountForm.studentId" name="accountStudentId" [disabled]="savingAccount()" />
+                <input [(ngModel)]="accountForm.studentId" name="accountStudentId" maxlength="40" [disabled]="savingAccount()" />
               </label>
               <label>Program
                 <select [(ngModel)]="accountForm.program" name="accountProgram" [disabled]="savingAccount()">
@@ -312,7 +312,7 @@ type AccountGroup = 'students' | 'instructors' | 'administrators' | 'all';
           <div class="modal-body grant-body">
             <p class="modal-warn">Administrators can change every role, disable any account, and read the full audit log. This is not reversible by anyone but another administrator.</p>
             <label>Justification
-              <textarea [(ngModel)]="roleReason" name="roleReason" rows="3" autofocus [disabled]="savingUserId() === pending.user.id" placeholder="Why does this person need administrator access?"></textarea>
+              <textarea [(ngModel)]="roleReason" name="roleReason" rows="3" maxlength="500" autofocus [disabled]="savingUserId() === pending.user.id" placeholder="Why does this person need administrator access?"></textarea>
             </label>
             <label>Type <code>{{ confirmWord }}</code> to confirm
               <input [(ngModel)]="confirmPhrase" name="confirmPhrase" autocomplete="off" spellcheck="false" [disabled]="savingUserId() === pending.user.id" />

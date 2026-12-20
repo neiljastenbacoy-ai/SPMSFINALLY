@@ -32,6 +32,77 @@ service cloud.firestore {
         || get(/databases/$(database)/documents/systemSettings/general).data.get('registrationOpen', true) == true;
     }
 
+    function validProjectShape(data) {
+      return data.get('title', '') is string
+        && data.get('title', '').size() <= 250
+        && data.get('description', '') is string
+        && data.get('description', '').size() <= 5000
+        && data.get('status', 'ongoing') in ['ongoing', 'on_hold', 'completed', 'overdue']
+        && data.get('progress', 0) is number
+        && data.get('progress', 0) >= 0
+        && data.get('progress', 0) <= 100
+        && data.get('leaderId', '') is string
+        && data.get('memberIds', []) is list
+        && data.get('memberIds', []).size() <= 100
+        && data.get('adviserId', '') is string
+        && data.get('adviserStatus', 'pending') in ['pending', 'accepted', 'declined']
+        && data.get('feedback', []) is list
+        && data.get('feedback', []).size() <= 500
+        && data.get('color', '') is string
+        && data.get('color', '').size() <= 64
+        && data.get('createdAt', '') is string
+        && data.get('createdAt', '').size() <= 40
+        && data.get('deadline', '') is string
+        && (data.get('deadline', '') == '' || data.get('deadline', '').matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))
+        && data.get('deadlineTime', '') is string
+        && (data.get('deadlineTime', '') == '' || data.get('deadlineTime', '').matches('^([01][0-9]|2[0-3]):[0-5][0-9]$'));
+    }
+
+    function validUserStrings(data) {
+      return data.get('name', '') is string
+        && data.get('name', '').size() <= 120
+        && data.get('email', '') is string
+        && data.get('email', '').size() <= 254
+        && data.get('avatar', '') is string
+        && data.get('avatar', '').size() <= 8
+        && data.get('studentId', '') is string
+        && data.get('studentId', '').size() <= 40
+        && data.get('yearLevel', '') is string
+        && data.get('yearLevel', '').size() <= 40
+        && data.get('department', '') is string
+        && data.get('department', '').size() <= 120
+        && data.get('program', '') is string
+        && data.get('program', '').size() <= 120
+        && data.get('phone', '') is string
+        && data.get('phone', '').size() <= 40
+        && data.get('bio', '') is string
+        && data.get('bio', '').size() <= 2000
+        && data.get('photoUrl', '') is string
+        && data.get('photoUrl', '').size() <= 620000
+        && data.get('employeeId', '') is string
+        && data.get('employeeId', '').size() <= 40
+        && data.get('academicPosition', '') is string
+        && data.get('academicPosition', '').size() <= 100
+        && data.get('specialization', '') is string
+        && data.get('specialization', '').size() <= 200;
+    }
+
+    function programInCatalog(data) {
+      return !exists(/databases/$(database)/documents/systemSettings/general)
+        || !('programs' in get(/databases/$(database)/documents/systemSettings/general).data)
+        || get(/databases/$(database)/documents/systemSettings/general).data.programs.hasAny([
+          data.get('program', '')
+        ]);
+    }
+
+    function isAdviserAccount(userId) {
+      return userId is string
+        && userId != ''
+        && exists(/databases/$(database)/documents/users/$(userId))
+        && get(/databases/$(database)/documents/users/$(userId)).data.get('role', '') == 'adviser'
+        && get(/databases/$(database)/documents/users/$(userId)).data.get('isActive', true) == true;
+    }
+
     function projectExists(projectId) {
       return exists(/databases/$(database)/documents/projects/$(projectId));
     }
@@ -89,6 +160,11 @@ service cloud.firestore {
           (
             request.auth.uid == userId
             && request.resource.data.role in ['student', 'adviser']
+            && validUserStrings(request.resource.data)
+            && (
+              request.resource.data.get('emailVerified', false) == false
+              || request.auth.token.get('email_verified', false) == true
+            )
             && (
               (
                 request.resource.data.role == 'student'
@@ -104,46 +180,48 @@ service cloud.firestore {
             )
             && (
               request.resource.data.role != 'student'
-              || !('programs' in get(/databases/$(database)/documents/systemSettings/general).data)
-              || get(/databases/$(database)/documents/systemSettings/general).data.programs.hasAny([
-                request.resource.data.get('program', '')
-              ])
+              || programInCatalog(request.resource.data)
             )
             && request.resource.data.keys().hasOnly([
               'id', 'name', 'email', 'emailVerified', 'role', 'avatar', 'studentId', 'yearLevel', 'department', 'program', 'phone', 'bio', 'photoUrl', 'isActive', 'approvalStatus', 'employeeId', 'academicPosition', 'specialization', 'createdAt'
             ])
             && request.resource.data.get('createdAt', '') is string
+            && request.resource.data.get('createdAt', '').size() <= 40
           )
           || (
             isAdmin()
             && request.resource.data.role in ['student', 'project_leader', 'adviser', 'admin']
+            && validUserStrings(request.resource.data)
             && request.resource.data.keys().hasOnly([
               'id', 'name', 'email', 'emailVerified', 'role', 'avatar', 'studentId', 'yearLevel', 'department', 'program', 'phone', 'bio', 'photoUrl', 'isActive', 'approvalStatus', 'employeeId', 'academicPosition', 'specialization', 'createdAt'
             ])
             && request.resource.data.get('createdAt', '') is string
+            && request.resource.data.get('createdAt', '').size() <= 40
           )
         );
       allow update: if (isAdmin()
-        && allowedInstitutionEmail(request.resource.data.get('email', '')))
-        || (
-          signedIn()
-          && request.auth.uid == userId
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['emailVerified'])
-          && request.resource.data.emailVerified == true
-        )
+        && allowedInstitutionEmail(request.resource.data.get('email', ''))
+        && validUserStrings(request.resource.data))
         || (
           activeUser()
           && request.auth.uid == userId
           && allowedInstitutionEmail(request.resource.data.get('email', ''))
+          && validUserStrings(request.resource.data)
           && (
             request.resource.data.email == resource.data.email
             || request.resource.data.email == request.auth.token.email
           )
           && request.resource.data.role == resource.data.role
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'name', 'email', 'emailVerified', 'avatar', 'studentId', 'yearLevel', 'department', 'program', 'employeeId',
+            'name', 'email', 'avatar', 'studentId', 'yearLevel', 'department', 'program', 'employeeId',
             'academicPosition', 'specialization', 'phone', 'bio', 'photoUrl'
           ])
+          && (
+            request.resource.data.role != 'student'
+            || !('program' in request.resource.data.diff(resource.data).affectedKeys())
+            || request.resource.data.get('program', '') == ''
+            || programInCatalog(request.resource.data)
+          )
         );
       allow delete: if isAdmin();
     }
@@ -153,11 +231,20 @@ service cloud.firestore {
       allow create: if signedIn()
         && allowedInstitutionEmail(request.resource.data.get('email', ''))
         && request.resource.data.get('createdAt', '') is string
+        && request.resource.data.get('createdAt', '').size() <= 40
+        && validUserStrings(request.resource.data)
+        && request.resource.data.keys().hasOnly([
+          'id', 'name', 'email', 'role', 'avatar', 'studentId', 'yearLevel', 'department', 'program', 'phone', 'bio', 'photoUrl', 'isActive', 'approvalStatus', 'employeeId', 'academicPosition', 'specialization', 'createdAt'
+        ])
         && (
           (
             request.auth.uid == userId
             && request.resource.data.email == request.auth.token.email
             && request.resource.data.role in ['student', 'adviser']
+            && (
+              request.resource.data.role != 'student'
+              || programInCatalog(request.resource.data)
+            )
             && existsAfter(/databases/$(database)/documents/users/$(userId))
             && getAfter(/databases/$(database)/documents/users/$(userId)).data.role == request.resource.data.role
             && getAfter(/databases/$(database)/documents/users/$(userId)).data.approvalStatus == request.resource.data.approvalStatus
@@ -182,11 +269,13 @@ service cloud.firestore {
           )
         );
       allow update: if (isAdmin()
-        && allowedInstitutionEmail(request.resource.data.get('email', '')))
+        && allowedInstitutionEmail(request.resource.data.get('email', ''))
+        && validUserStrings(request.resource.data))
         || (
           activeUser()
           && request.auth.uid == userId
           && allowedInstitutionEmail(request.resource.data.get('email', ''))
+          && validUserStrings(request.resource.data)
           && (
             request.resource.data.email == resource.data.email
             || request.resource.data.email == request.auth.token.email
@@ -194,6 +283,16 @@ service cloud.firestore {
           && request.resource.data.role == resource.data.role
           && request.resource.data.get('approvalStatus', 'approved') == resource.data.get('approvalStatus', 'approved')
           && request.resource.data.get('isActive', true) == resource.data.get('isActive', true)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'name', 'email', 'avatar', 'studentId', 'yearLevel', 'department', 'program', 'employeeId',
+            'academicPosition', 'specialization', 'phone', 'bio', 'photoUrl'
+          ])
+          && (
+            request.resource.data.role != 'student'
+            || !('program' in request.resource.data.diff(resource.data).affectedKeys())
+            || request.resource.data.get('program', '') == ''
+            || programInCatalog(request.resource.data)
+          )
         );
       allow delete: if isAdmin();
     }
@@ -214,6 +313,8 @@ service cloud.firestore {
         );
       allow create: if activeUser()
         && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'project_leader'
+        && validProjectShape(request.resource.data)
+        && request.resource.data.get('title', '').size() > 0
         && request.resource.data.leaderId == request.auth.uid
         && request.resource.data.memberIds is list
         && request.resource.data.get('feedback', []) == []
@@ -226,61 +327,67 @@ service cloud.firestore {
             request.resource.data.get('adviserId', '') is string
             && request.resource.data.adviserId != ''
             && request.resource.data.get('adviserStatus', '') == 'pending'
+            && isAdviserAccount(request.resource.data.adviserId)
           )
         );
-      allow update: if (
-          canManageProject(projectId)
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'title', 'description', 'deadline', 'deadlineTime', 'adviserId',
-            'memberIds', 'status', 'progress', 'color', 'adviserStatus'
-          ])
-          && (
-            request.resource.data.get('adviserId', '') == resource.data.get('adviserId', '')
-              ? !('adviserStatus' in request.resource.data.diff(resource.data).affectedKeys())
-              : (
-                request.resource.data.get('adviserId', '') == ''
-                  ? !('adviserStatus' in request.resource.data)
-                  : request.resource.data.get('adviserStatus', '') == 'pending'
+      allow update: if validProjectShape(request.resource.data) && (
+          (
+            canManageProject(projectId)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'title', 'description', 'deadline', 'deadlineTime', 'adviserId',
+              'memberIds', 'status', 'progress', 'color', 'adviserStatus'
+            ])
+            && (
+              request.resource.data.get('adviserId', '') == resource.data.get('adviserId', '')
+                ? !('adviserStatus' in request.resource.data.diff(resource.data).affectedKeys())
+                : (
+                  request.resource.data.get('adviserId', '') == ''
+                    ? !('adviserStatus' in request.resource.data)
+                    : (
+                      request.resource.data.get('adviserStatus', '') == 'pending'
+                      && isAdviserAccount(request.resource.data.get('adviserId', ''))
+                    )
+                )
+            )
+          )
+          || (
+            isAdviser()
+            && resource.data.adviserId == request.auth.uid
+            && resource.data.get('adviserStatus', '') == 'pending'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['adviserStatus', 'adviserId'])
+            && (
+              (
+                request.resource.data.adviserStatus == 'accepted'
+                && request.resource.data.get('adviserId', '') == request.auth.uid
               )
-          )
-        )
-        || (
-          isAdviser()
-          && resource.data.adviserId == request.auth.uid
-          && resource.data.get('adviserStatus', '') == 'pending'
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['adviserStatus', 'adviserId'])
-          && (
-            (
-              request.resource.data.adviserStatus == 'accepted'
-              && request.resource.data.get('adviserId', '') == request.auth.uid
-            )
-            || (
-              request.resource.data.adviserStatus == 'declined'
-              && request.resource.data.get('adviserId', '') == ''
+              || (
+                request.resource.data.adviserStatus == 'declined'
+                && request.resource.data.get('adviserId', '') == ''
+              )
             )
           )
-        )
-        || (
-          isAdviser()
-          && resource.data.adviserId == request.auth.uid
-          && resource.data.get('adviserStatus', 'accepted') == 'accepted'
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'progress'])
-        )
-        || (
-          isAdviser()
-          && resource.data.adviserId == request.auth.uid
-          && resource.data.get('adviserStatus', 'accepted') == 'accepted'
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['feedback'])
-          && request.resource.data.feedback is list
-          && request.resource.data.feedback.hasAll(resource.data.get('feedback', []))
-          && request.resource.data.feedback.size() >= resource.data.get('feedback', []).size()
-          && request.resource.data.feedback.size() <= resource.data.get('feedback', []).size() + 1
-          && (
-            request.resource.data.feedback.size() == resource.data.get('feedback', []).size()
-            || (
-              request.resource.data.feedback[request.resource.data.feedback.size() - 1] is string
-              && request.resource.data.feedback[request.resource.data.feedback.size() - 1].size() > 0
-              && request.resource.data.feedback[request.resource.data.feedback.size() - 1].size() <= 2000
+          || (
+            isAdviser()
+            && resource.data.adviserId == request.auth.uid
+            && resource.data.get('adviserStatus', 'accepted') == 'accepted'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'progress'])
+          )
+          || (
+            isAdviser()
+            && resource.data.adviserId == request.auth.uid
+            && resource.data.get('adviserStatus', 'accepted') == 'accepted'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['feedback'])
+            && request.resource.data.feedback is list
+            && request.resource.data.feedback.hasAll(resource.data.get('feedback', []))
+            && request.resource.data.feedback.size() >= resource.data.get('feedback', []).size()
+            && request.resource.data.feedback.size() <= resource.data.get('feedback', []).size() + 1
+            && (
+              request.resource.data.feedback.size() == resource.data.get('feedback', []).size()
+              || (
+                request.resource.data.feedback[request.resource.data.feedback.size() - 1] is string
+                && request.resource.data.feedback[request.resource.data.feedback.size() - 1].size() > 0
+                && request.resource.data.feedback[request.resource.data.feedback.size() - 1].size() <= 2000
+              )
             )
           )
         );
@@ -380,13 +487,21 @@ service cloud.firestore {
           'id', 'taskId', 'projectId', 'authorId', 'authorName', 'authorRole', 'body', 'createdAt'
         ])
         && request.resource.data.id == commentId
+        && request.resource.data.taskId is string
+        && request.resource.data.projectId is string
         && request.resource.data.authorId == request.auth.uid
         && request.resource.data.authorName is string
+        && request.resource.data.authorName.size() > 0
+        && request.resource.data.authorName.size() <= 120
+        && request.resource.data.authorRole in ['project_leader', 'adviser', 'admin']
         && request.resource.data.body is string
         && request.resource.data.body.size() > 0
         && request.resource.data.body.size() <= 2000
         && request.resource.data.createdAt is string
+        && request.resource.data.createdAt.size() <= 40
         && canAccessProject(request.resource.data.projectId)
+        && existsAfter(/databases/$(database)/documents/tasks/$(request.resource.data.taskId))
+        && getAfter(/databases/$(database)/documents/tasks/$(request.resource.data.taskId)).data.projectId == request.resource.data.projectId
         && (
           get(/databases/$(database)/documents/projects/$(request.resource.data.projectId)).data.leaderId == request.auth.uid
           || (
@@ -395,7 +510,8 @@ service cloud.firestore {
             && get(/databases/$(database)/documents/projects/$(request.resource.data.projectId)).data.get('adviserStatus', 'accepted') == 'accepted'
           )
         );
-      allow update, delete: if false;
+      allow delete: if canManageProject(resource.data.projectId);
+      allow update: if false;
     }
 
     // Account notices. Admin and task-workflow notices are allowed; only recipients can mark them read.
@@ -406,11 +522,36 @@ service cloud.firestore {
           'userId', 'kind', 'title', 'body', 'createdAt', 'read', 'projectId', 'taskId'
         ])
         && request.resource.data.userId is string
-        && request.resource.data.kind is string
+        && request.resource.data.userId.size() > 0
+        && request.resource.data.userId.size() <= 128
+        && request.resource.data.kind in [
+          'account_disabled', 'account_enabled', 'role_changed', 'adviser_application_reviewed',
+          'project_request', 'project_request_reviewed', 'task_submission', 'task_reviewed', 'system'
+        ]
         && request.resource.data.title is string
+        && request.resource.data.title.size() > 0
+        && request.resource.data.title.size() <= 200
         && request.resource.data.body is string
+        && request.resource.data.body.size() <= 2500
         && request.resource.data.createdAt is string
+        && request.resource.data.createdAt.size() <= 40
         && request.resource.data.read == false
+        && (
+          !('projectId' in request.resource.data)
+          || (
+            request.resource.data.projectId is string
+            && request.resource.data.projectId.size() > 0
+            && request.resource.data.projectId.size() <= 128
+          )
+        )
+        && (
+          !('taskId' in request.resource.data)
+          || (
+            request.resource.data.taskId is string
+            && request.resource.data.taskId.size() > 0
+            && request.resource.data.taskId.size() <= 128
+          )
+        )
         && (
           isAdmin()
           || (
@@ -464,11 +605,20 @@ service cloud.firestore {
         && request.resource.data.uploadedBy == request.auth.uid
         && request.resource.data.id == fileId
         && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 200
         && request.resource.data.projectId is string
+        && request.resource.data.projectId.size() > 0
+        && request.resource.data.projectId.size() <= 128
         && request.resource.data.size is int
         && request.resource.data.size >= 0
         && request.resource.data.size <= 5242880
         && request.resource.data.type is string
+        && request.resource.data.type.size() > 0
+        && request.resource.data.type.size() <= 150
+        && request.resource.data.uploadedAt is string
+        && request.resource.data.uploadedAt.size() > 0
+        && request.resource.data.uploadedAt.size() <= 40
         && existsAfter(/databases/$(database)/documents/fileContents/$(fileId))
         && getAfter(/databases/$(database)/documents/fileContents/$(fileId)).data.projectId == request.resource.data.projectId
         && getAfter(/databases/$(database)/documents/fileContents/$(fileId)).data.uploadedBy == request.auth.uid
@@ -491,7 +641,11 @@ service cloud.firestore {
         ])
         && request.resource.data.uploadedBy == request.auth.uid
         && request.resource.data.projectId is string
+        && request.resource.data.projectId.size() > 0
+        && request.resource.data.projectId.size() <= 128
         && request.resource.data.contentType is string
+        && request.resource.data.contentType.size() > 0
+        && request.resource.data.contentType.size() <= 150
         && request.resource.data.size is int
         && request.resource.data.size >= 0
         && request.resource.data.size <= 5242880
@@ -518,8 +672,12 @@ service cloud.firestore {
               'projectId', 'uploadedBy', 'contentType', 'index', 'dataBase64'
             ])
             && request.resource.data.projectId is string
+            && request.resource.data.projectId.size() > 0
+            && request.resource.data.projectId.size() <= 128
             && request.resource.data.uploadedBy == request.auth.uid
             && request.resource.data.contentType is string
+            && request.resource.data.contentType.size() > 0
+            && request.resource.data.contentType.size() <= 150
             && request.resource.data.index is int
             && request.resource.data.index >= 0
             && request.resource.data.index < 10
@@ -544,9 +702,33 @@ service cloud.firestore {
     match /activities/{activityId} {
       allow read: if canAccessProject(resource.data.projectId);
       allow create: if activeUser()
+        && request.resource.data.keys().hasOnly([
+          'projectId', 'userId', 'userName', 'type', 'message', 'createdAt'
+        ])
         && request.resource.data.userId == request.auth.uid
+        && request.resource.data.projectId is string
+        && request.resource.data.projectId.size() > 0
+        && request.resource.data.projectId.size() <= 128
+        && request.resource.data.type in [
+          'status_update', 'task_submitted', 'task_reviewed', 'comment',
+          'task_assigned', 'file_uploaded', 'file_downloaded'
+        ]
+        && request.resource.data.message is string
+        && request.resource.data.message.size() > 0
+        && request.resource.data.message.size() <= 500
+        && request.resource.data.createdAt is string
+        && request.resource.data.createdAt.size() > 0
+        && request.resource.data.createdAt.size() <= 40
+        && (
+          !('userName' in request.resource.data)
+          || (
+            request.resource.data.userName is string
+            && request.resource.data.userName.size() <= 120
+          )
+        )
         && canAccessProject(request.resource.data.projectId);
-      allow update, delete: if false;
+      allow delete: if canManageProject(resource.data.projectId);
+      allow update: if false;
     }
 
     match /emailVerificationCodes/{userId} {
@@ -564,9 +746,14 @@ service cloud.firestore {
           'academicYear', 'semester', 'registrationOpen', 'programs', 'updatedAt', 'updatedBy'
         ])
         && request.resource.data.academicYear is string
+        && request.resource.data.academicYear.size() <= 40
         && request.resource.data.semester is string
+        && request.resource.data.semester.size() <= 40
         && request.resource.data.registrationOpen is bool
         && request.resource.data.programs is list
+        && request.resource.data.programs.size() <= 50
+        && request.resource.data.updatedAt is string
+        && request.resource.data.updatedAt.size() <= 40
         && request.resource.data.updatedBy == request.auth.uid;
       allow delete: if false;
     }
@@ -579,9 +766,36 @@ service cloud.firestore {
         ])
         && request.resource.data.actorId == request.auth.uid
         && request.resource.data.actorName is string
-        && request.resource.data.action is string
+        && request.resource.data.actorName.size() <= 120
+        && request.resource.data.action in [
+          'file.deleted', 'file.downloaded', 'file.uploaded',
+          'project.adviser_accepted', 'project.adviser_declined', 'project.created',
+          'project.deleted', 'project.feedback_added', 'project.updated',
+          'system.programs_updated', 'system.settings_updated',
+          'task.created', 'task.details_updated', 'task.status_updated',
+          'user.account_disabled', 'user.account_enabled',
+          'user.adviser_application_approved', 'user.adviser_application_rejected',
+          'user.profile_updated', 'user.role_changed'
+        ]
         && request.resource.data.details is string
-        && request.resource.data.createdAt is string;
+        && request.resource.data.details.size() <= 1000
+        && request.resource.data.createdAt is string
+        && request.resource.data.createdAt.size() > 0
+        && request.resource.data.createdAt.size() <= 40
+        && (
+          !('targetId' in request.resource.data)
+          || (
+            request.resource.data.targetId is string
+            && request.resource.data.targetId.size() <= 128
+          )
+        )
+        && (
+          !('targetName' in request.resource.data)
+          || (
+            request.resource.data.targetName is string
+            && request.resource.data.targetName.size() <= 250
+          )
+        );
       allow update, delete: if false;
     }
   }

@@ -72,16 +72,16 @@ import { User } from '../../core/models/models';
             <div class="field-grid">
               <label>
                 <span>Full name</span>
-                <input [(ngModel)]="form.name" name="name" autocomplete="name" required />
+                <input [(ngModel)]="form.name" name="name" maxlength="120" autocomplete="name" required />
               </label>
               <label>
                 <span>Email address</span>
-                <input type="email" [(ngModel)]="form.email" name="email" autocomplete="email" required />
+                <input type="email" [(ngModel)]="form.email" name="email" maxlength="254" autocomplete="email" required />
               </label>
               @if (auth.hasRole('student', 'project_leader')) {
                 <label>
                   <span>Student ID</span>
-                  <input [(ngModel)]="form.studentId" name="studentId" placeholder="2021-00123" />
+                  <input [(ngModel)]="form.studentId" name="studentId" maxlength="40" placeholder="2021-00123" />
                 </label>
                 <label>
                   <span>Program</span>
@@ -105,28 +105,28 @@ import { User } from '../../core/models/models';
               @if (auth.hasRole('adviser')) {
                 <label>
                   <span>Employee ID</span>
-                  <input [(ngModel)]="form.employeeId" name="employeeId" placeholder="Enter employee ID" />
+                  <input [(ngModel)]="form.employeeId" name="employeeId" maxlength="40" placeholder="Enter employee ID" />
                 </label>
                 <label>
                   <span>Department</span>
-                  <input [(ngModel)]="form.department" name="department" placeholder="Department or office" />
+                  <input [(ngModel)]="form.department" name="department" maxlength="120" placeholder="Department or office" />
                 </label>
                 <label>
                   <span>Academic position</span>
-                  <input [(ngModel)]="form.academicPosition" name="academicPosition" placeholder="Academic position" />
+                  <input [(ngModel)]="form.academicPosition" name="academicPosition" maxlength="100" placeholder="Academic position" />
                 </label>
                 <label>
                   <span>Specialization</span>
-                  <input [(ngModel)]="form.specialization" name="specialization" placeholder="Specialization" />
+                  <input [(ngModel)]="form.specialization" name="specialization" maxlength="200" placeholder="Specialization" />
                 </label>
               }
               <label>
                 <span>Phone number</span>
-                <input type="tel" [(ngModel)]="form.phone" name="phone" autocomplete="tel" placeholder="+63 900 000 0000" />
+                <input type="tel" [(ngModel)]="form.phone" name="phone" maxlength="40" autocomplete="tel" placeholder="+63 900 000 0000" />
               </label>
               <label class="full">
                 <span>Bio</span>
-                <textarea [(ngModel)]="form.bio" name="bio" rows="4" placeholder="Write a short profile bio"></textarea>
+                <textarea [(ngModel)]="form.bio" name="bio" maxlength="2000" rows="4" placeholder="Write a short profile bio"></textarea>
               </label>
             </div>
 

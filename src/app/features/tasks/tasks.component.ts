@@ -85,7 +85,7 @@ const PRIORITY_RANK: Record<Task['priority'], number> = { high: 0, medium: 1, lo
           <div class="modal-body modal-grid task-create-body">
             @if (actionError()) { <div class="action-error" role="alert">{{ actionError() }}</div> }
             <label class="task-title-field">Task title
-              <input [(ngModel)]="form.title" placeholder="What needs to be done?" autofocus />
+              <input [(ngModel)]="form.title" maxlength="200" placeholder="What needs to be done?" autofocus />
             </label>
             <label class="task-project-field">Project
               <select [(ngModel)]="form.projectId" (ngModelChange)="selectProject($event)">

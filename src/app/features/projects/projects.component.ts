@@ -56,10 +56,10 @@ import { formatTime } from '../../core/utils/date-time';
           <div class="modal-body modal-grid project-form-body">
             @if (error()) { <div class="operation-error">{{ error() }}</div> }
             <label class="project-title-field">Title
-              <input [(ngModel)]="form.title" placeholder="Project title" autofocus />
+              <input [(ngModel)]="form.title" maxlength="250" placeholder="Project title" autofocus />
             </label>
             <label class="project-description-field">Description
-              <textarea [(ngModel)]="form.description" rows="3" placeholder="What is this project about?"></textarea>
+              <textarea [(ngModel)]="form.description" maxlength="5000" rows="3" placeholder="What is this project about?"></textarea>
             </label>
             <div class="project-options project-basics">
               <label>Deadline <input type="date" [(ngModel)]="form.deadline" [min]="today" /></label>
