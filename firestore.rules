@@ -297,6 +297,7 @@ service cloud.firestore {
       allow update: if canManageProject(resource.data.projectId)
         || (
           activeUser()
+          && canAccessProject(resource.data.projectId)
           && resource.data.assigneeId == request.auth.uid
           && request.resource.data.status in ['todo', 'in_progress']
           && request.resource.data.get('completedAt', '') == ''
@@ -309,6 +310,7 @@ service cloud.firestore {
         )
         || (
           activeUser()
+          && canAccessProject(resource.data.projectId)
           && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'student'
           && resource.data.assigneeId == request.auth.uid
           && resource.data.status == 'in_progress'
@@ -398,7 +400,7 @@ service cloud.firestore {
 
     // Account notices. Admin and task-workflow notices are allowed; only recipients can mark them read.
     match /notifications/{notificationId} {
-      allow read: if signedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow read: if activeUser() && (resource.data.userId == request.auth.uid || isAdmin());
       allow create: if activeUser()
         && request.resource.data.keys().hasOnly([
           'userId', 'kind', 'title', 'body', 'createdAt', 'read', 'projectId', 'taskId'
@@ -447,7 +449,7 @@ service cloud.firestore {
             && getAfter(/databases/$(database)/documents/projects/$(request.resource.data.projectId)).data.get('adviserStatus', '') in ['accepted', 'declined']
           )
         );
-      allow update: if signedIn()
+      allow update: if activeUser()
         && resource.data.userId == request.auth.uid
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']);
       allow delete: if isAdmin();
@@ -548,14 +550,11 @@ service cloud.firestore {
     }
 
     match /emailVerificationCodes/{userId} {
-      allow read: if signedIn() && request.auth.uid == userId;
-      allow create, update: if signedIn() && request.auth.uid == userId;
-      allow delete: if false;
+      allow read, write: if false;
     }
 
     match /mail/{mailId} {
-      allow create: if signedIn();
-      allow read, update, delete: if false;
+      allow read, write: if false;
     }
 
     match /systemSettings/{settingsId} {
