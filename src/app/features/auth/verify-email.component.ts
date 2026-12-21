@@ -70,7 +70,7 @@ export class VerifyEmailComponent {
     try {
       const verified = await this.auth.refreshEmailVerification();
       if (!verified) {
-        this.hint.set('Not verified yet. Open the link in your inbox, then check again.');
+        this.hint.set('Not verified yet. Open the link in your inbox (check spam/junk too), then check again.');
         return;
       }
       this.notice.set('Email verified! Opening your workspace…');
@@ -97,7 +97,7 @@ export class VerifyEmailComponent {
         await this.router.navigate(['/dashboard']);
         return;
       }
-      this.notice.set(`Verification email sent to ${this.email}. Check your inbox.`);
+      this.notice.set(`Verification email sent to ${this.email}. Check your inbox (and spam/junk).`);
       this.startCooldown(this.auth.verificationCooldownRemaining());
     } catch (error) {
       console.error('Unable to send the verification email.', error);
@@ -126,6 +126,9 @@ export class VerifyEmailComponent {
     const code = failure?.code;
     if (code === 'auth/too-many-requests') {
       return 'Too many verification emails were requested. Wait a few minutes before trying again.';
+    }
+    if (code === 'auth/unauthorized-continue-uri' || code === 'auth/invalid-continue-uri') {
+      return 'This site address is not authorized to send verification links. Open the app from its official address or ask an administrator to authorize this domain.';
     }
     if (code === 'spms/verification-cooldown') {
       const seconds = Math.max(1, Math.ceil(Number(failure?.remainingSeconds) || RESEND_COOLDOWN_SECONDS));

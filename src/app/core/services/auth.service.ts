@@ -14,13 +14,23 @@ import {
   type User as FirebaseAuthUser
 } from 'firebase/auth';
 import { doc, getDoc, onSnapshot, setDoc, updateDoc, writeBatch, type Unsubscribe } from 'firebase/firestore';
-import { firebaseAuth, firestore } from '../firebase.config';
+import { authorizedContinueHosts, firebaseAuth, firestore } from '../firebase.config';
 import { AccountApprovalStatus, User, UserRole } from '../models/models';
 
 type EditableProfile = Pick<User, 'name' | 'email' | 'studentId' | 'yearLevel' | 'program' | 'employeeId' | 'department' | 'academicPosition' | 'specialization' | 'phone' | 'bio' | 'photoUrl'>;
 
 export const isAllowedEmail = (email: string): boolean =>
   /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+
+const isAuthorizedContinueOrigin = (origin: string): boolean => {
+  try {
+    const url = new URL(origin);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
+    return authorizedContinueHosts.includes(url.hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+};
 
 export const VERIFICATION_SEND_COOLDOWN_MS = 60_000;
 const verificationSentStorageKey = (uid: string): string => `ustp_verification_sent_${uid}`;
@@ -173,7 +183,7 @@ export class AuthService {
     }
     this._user.set(profile);
     this.loadVerificationSentAt(profile.id);
-    if (!credential.user.emailVerified) {
+    if (!credential.user.emailVerified && profile.role !== 'admin') {
       await this.sendVerificationEmailBestEffort();
     }
   }
@@ -450,18 +460,15 @@ export class AuthService {
 
   private async sendVerificationMessage(firebaseUser: FirebaseAuthUser): Promise<void> {
     const origin = typeof window !== 'undefined' ? window.location.origin : '';
-    if (origin.startsWith('http')) {
-      try {
-        await sendEmailVerification(firebaseUser, {
-          url: `${origin}/verify-email?verified=1`
-        });
-        return;
-      } catch (error) {
-        const code = (error as { code?: string })?.code;
-        if (code !== 'auth/unauthorized-continue-uri' && code !== 'auth/invalid-continue-uri') {
-          throw error;
-        }
-      }
+    if (isAuthorizedContinueOrigin(origin)) {
+      // Only an allowlisted origin may be used in continueUrl. Sending an
+      // unlisted origin fails with UNAUTHORIZED_DOMAIN and still consumes
+      // Firebase's one-per-minute send quota, which would make any immediate
+      // retry fail with TOO_MANY_ATTEMPTS_TRY_LATER.
+      await sendEmailVerification(firebaseUser, {
+        url: `${origin}/verify-email?verified=1`
+      });
+      return;
     }
     await sendEmailVerification(firebaseUser);
   }

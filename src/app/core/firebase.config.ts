@@ -16,3 +16,16 @@ export const firebaseAuth = getAuth(firebaseApp);
 // `ignoreUndefinedProperties` lets optional fields (deadline, adviser, due time)
 // be absent without Firestore rejecting the whole write.
 export const firestore = initializeFirestore(firebaseApp, { ignoreUndefinedProperties: true });
+
+// Hosts that Firebase Authentication accepts in a verification email's
+// `continueUrl`. Custom/deployed origins must also be allowlisted in
+// Firebase Console → Authentication → Settings → Authorized domains.
+export const authorizedContinueHosts: readonly string[] = [
+  'localhost',
+  firebaseApp.options.authDomain,
+  firebaseApp.options.projectId ? `${firebaseApp.options.projectId}.firebaseapp.com` : undefined,
+  firebaseApp.options.projectId ? `${firebaseApp.options.projectId}.web.app` : undefined,
+  'spmsfinally.vercel.app'
+]
+  .filter((host): host is string => typeof host === 'string' && host.length > 0)
+  .map(host => host.toLowerCase());
