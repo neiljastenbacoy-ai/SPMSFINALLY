@@ -462,7 +462,7 @@ export class ProfileComponent {
         bio: this.form.bio?.trim() || undefined,
         photoUrl: this.photoPreview()
       });
-      if (!this.auth.emailVerified()) {
+      if (this.auth.emailVerificationRequired()) {
         this.saved.set(false);
         await this.router.navigate(['/verify-email']);
         return;

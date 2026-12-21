@@ -59,7 +59,7 @@ export class LoginComponent {
     }
     void this.auth.ready.then(() => {
       if (this.auth.isLoggedIn()) {
-        void this.router.navigate([this.auth.emailVerified() ? '/dashboard' : '/verify-email']);
+        void this.router.navigate([this.auth.emailVerificationRequired() ? '/verify-email' : '/dashboard']);
       }
     });
   }
@@ -206,7 +206,7 @@ export class LoginComponent {
       } else {
         await this.auth.login(this.email, this.password);
       }
-      await this.router.navigate([this.auth.emailVerified() ? '/dashboard' : '/verify-email']);
+      await this.router.navigate([this.auth.emailVerificationRequired() ? '/verify-email' : '/dashboard']);
     } catch (error) {
       const code = (error as { code?: string })?.code;
       this.fail(this.firebaseErrorMessage(error), this.fieldForAuthError(code));

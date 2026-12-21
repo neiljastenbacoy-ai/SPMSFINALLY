@@ -8,7 +8,7 @@ export const emailVerificationGuard: CanActivateFn = () => {
 
   return auth.ready.then(() => {
     if (!auth.isLoggedIn()) return router.createUrlTree(['/login']);
-    if (auth.emailVerified()) return router.createUrlTree(['/dashboard']);
+    if (!auth.emailVerificationRequired()) return router.createUrlTree(['/dashboard']);
     return true;
   });
 };

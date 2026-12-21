@@ -50,6 +50,9 @@ export class AuthService {
   readonly role = computed(() => this._user()?.role ?? null);
   readonly emailVerified = this._emailVerified.asReadonly();
   readonly verificationEmailSent = this._verificationEmailSent.asReadonly();
+  readonly emailVerificationRequired = computed(
+    () => !!this._user() && this._user()?.role !== 'admin' && !this._emailVerified()
+  );
   readonly initialized = this._initialized.asReadonly();
   readonly ready = new Promise<void>(resolve => {
     this.resolveReady = resolve;
