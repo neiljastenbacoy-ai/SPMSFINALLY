@@ -22,6 +22,9 @@ type EditableProfile = Pick<User, 'name' | 'email' | 'studentId' | 'yearLevel' |
 export const isAllowedEmail = (email: string): boolean =>
   /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
 
+export const VERIFICATION_SEND_COOLDOWN_MS = 60_000;
+const verificationSentStorageKey = (uid: string): string => `ustp_verification_sent_${uid}`;
+
 const requireAllowedEmail = (email: string): void => {
   if (!isAllowedEmail(email)) {
     throw Object.assign(new Error('Enter a valid email address.'), {
@@ -42,6 +45,8 @@ export class AuthService {
   private readonly _initialized = signal(false);
   private readonly _emailVerified = signal(false);
   private readonly _verificationEmailSent = signal(false);
+  private readonly _verificationSentAt = signal(0);
+  private readonly _verificationSendError = signal<string | null>(null);
   private profileUnsubscribe: Unsubscribe | null = null;
   private registrationBarrier: Promise<void> | null = null;
   private resolveReady!: () => void;
@@ -50,6 +55,7 @@ export class AuthService {
   readonly role = computed(() => this._user()?.role ?? null);
   readonly emailVerified = this._emailVerified.asReadonly();
   readonly verificationEmailSent = this._verificationEmailSent.asReadonly();
+  readonly verificationSendError = this._verificationSendError.asReadonly();
   readonly emailVerificationRequired = computed(
     () => !!this._user() && this._user()?.role !== 'admin' && !this._emailVerified()
   );
@@ -77,6 +83,8 @@ export class AuthService {
         this._user.set(null);
         this._emailVerified.set(false);
         this._verificationEmailSent.set(false);
+        this._verificationSentAt.set(0);
+        this._verificationSendError.set(null);
         return;
       }
       if (firebaseAuth.currentUser?.uid !== firebaseUser.uid) return;
@@ -84,6 +92,8 @@ export class AuthService {
       if (!isAllowedEmail(firebaseUser.email ?? '')) {
         this._user.set(null);
         this._emailVerified.set(false);
+        this._verificationSentAt.set(0);
+        this._verificationSendError.set(null);
         await signOut(firebaseAuth);
         return;
       }
@@ -93,10 +103,13 @@ export class AuthService {
       if (this.accountCannotSignIn(profile)) {
         this._user.set(null);
         this._emailVerified.set(false);
+        this._verificationSentAt.set(0);
+        this._verificationSendError.set(null);
         await signOut(firebaseAuth);
         return;
       }
       this._user.set(profile);
+      this.loadVerificationSentAt(profile.id);
       this.profileUnsubscribe = onSnapshot(
         doc(firestore, 'users', firebaseUser.uid),
         snapshot => {
@@ -121,6 +134,8 @@ export class AuthService {
     } catch (error) {
       this._user.set(null);
       this._emailVerified.set(false);
+      this._verificationSentAt.set(0);
+      this._verificationSendError.set(null);
       console.error('Unable to load the signed-in user profile from Firestore.', error);
     } finally {
       this._initialized.set(true);
@@ -131,6 +146,7 @@ export class AuthService {
   async login(email: string, password: string): Promise<void> {
     requireAllowedEmail(email);
     this._verificationEmailSent.set(false);
+    this._verificationSendError.set(null);
     const credential = await signInWithEmailAndPassword(firebaseAuth, email.trim(), password);
     this._emailVerified.set(credential.user.emailVerified);
     const profile = await this.loadProfile(
@@ -156,6 +172,7 @@ export class AuthService {
       });
     }
     this._user.set(profile);
+    this.loadVerificationSentAt(profile.id);
     if (!credential.user.emailVerified) {
       await this.sendVerificationEmailBestEffort();
     }
@@ -176,6 +193,8 @@ export class AuthService {
   ): Promise<{ status: 'active' | 'pending'; verificationEmailSent: boolean }> {
     requireAllowedEmail(email);
     this._verificationEmailSent.set(false);
+    this._verificationSentAt.set(0);
+    this._verificationSendError.set(null);
     this._emailVerified.set(false);
     const settings = await getDoc(doc(firestore, 'systemSettings', 'general'));
     if (role === 'student' && settings.exists() && settings.data()['registrationOpen'] === false) {
@@ -274,6 +293,13 @@ export class AuthService {
     await sendPasswordResetEmail(firebaseAuth, email.trim());
   }
 
+  verificationCooldownRemaining(): number {
+    const sentAt = this._verificationSentAt();
+    if (!sentAt) return 0;
+    const remainingMs = sentAt + VERIFICATION_SEND_COOLDOWN_MS - Date.now();
+    return remainingMs > 0 ? Math.ceil(remainingMs / 1000) : 0;
+  }
+
   async sendVerificationEmail(): Promise<void> {
     const firebaseUser = firebaseAuth.currentUser;
     if (!firebaseUser) {
@@ -283,9 +309,19 @@ export class AuthService {
     }
     if (firebaseUser.emailVerified) {
       this._emailVerified.set(true);
+      this._verificationEmailSent.set(false);
+      this._verificationSendError.set(null);
       return;
     }
+    const remaining = this.verificationCooldownRemaining();
+    if (remaining > 0) {
+      throw Object.assign(
+        new Error(`Wait ${remaining} seconds before requesting another verification email.`),
+        { code: 'spms/verification-cooldown', remainingSeconds: remaining }
+      );
+    }
     await this.sendVerificationMessage(firebaseUser);
+    this.recordVerificationSent(firebaseUser.uid);
     this._verificationEmailSent.set(true);
   }
 
@@ -297,6 +333,8 @@ export class AuthService {
     this._emailVerified.set(verified);
     if (verified) {
       this._verificationEmailSent.set(false);
+      this._verificationSendError.set(null);
+      this.clearVerificationSent(firebaseUser.uid);
       try {
         await firebaseUser.getIdToken(true);
       } catch (error) {
@@ -311,6 +349,8 @@ export class AuthService {
     this._user.set(null);
     this._emailVerified.set(false);
     this._verificationEmailSent.set(false);
+    this._verificationSentAt.set(0);
+    this._verificationSendError.set(null);
     await this.router.navigate(['/login']);
   }
 
@@ -325,8 +365,10 @@ export class AuthService {
     if (emailChanged) {
       await updateEmail(firebaseUser, patch.email!.trim());
       this._emailVerified.set(firebaseUser.emailVerified);
+      this.clearVerificationSent(firebaseUser.uid);
+      this._verificationEmailSent.set(false);
       if (!firebaseUser.emailVerified) {
-        await this.sendVerificationEmailBestEffort();
+        await this.sendVerificationEmailBestEffort(true);
       }
     }
 
@@ -351,15 +393,58 @@ export class AuthService {
     return currentRole ? roles.includes(currentRole) : false;
   }
 
-  private async sendVerificationEmailBestEffort(): Promise<void> {
+  private async sendVerificationEmailBestEffort(force = false): Promise<void> {
     const firebaseUser = firebaseAuth.currentUser;
     if (!firebaseUser || firebaseUser.emailVerified) return;
+    if (!force && this.verificationCooldownRemaining() > 0) {
+      this._verificationEmailSent.set(true);
+      return;
+    }
     try {
       await this.sendVerificationMessage(firebaseUser);
+      this.recordVerificationSent(firebaseUser.uid);
       this._verificationEmailSent.set(true);
     } catch (error) {
       this._verificationEmailSent.set(false);
+      this._verificationSendError.set((error as { code?: string })?.code ?? 'auth/internal-error');
       console.error('Unable to send the email verification message.', error);
+    }
+  }
+
+  private loadVerificationSentAt(uid: string): void {
+    let stored = 0;
+    try {
+      const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(verificationSentStorageKey(uid)) : null;
+      const parsed = raw ? Number(raw) : 0;
+      if (Number.isFinite(parsed) && parsed > 0) stored = parsed;
+    } catch {
+      stored = 0;
+    }
+    this._verificationSentAt.set(stored);
+    this._verificationEmailSent.set(!!stored && stored + VERIFICATION_SEND_COOLDOWN_MS > Date.now());
+  }
+
+  private recordVerificationSent(uid: string): void {
+    const now = Date.now();
+    this._verificationSentAt.set(now);
+    this._verificationSendError.set(null);
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(verificationSentStorageKey(uid), String(now));
+      }
+    } catch {
+      // Storage can be unavailable in private browsing; cooldown still applies in memory.
+    }
+  }
+
+  private clearVerificationSent(uid: string): void {
+    this._verificationSentAt.set(0);
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.removeItem(verificationSentStorageKey(uid));
+      }
+    } catch {
+      // Ignore storage failures.
     }
   }
 

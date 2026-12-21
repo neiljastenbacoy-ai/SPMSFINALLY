@@ -70,10 +70,10 @@
         </div>
       }
 
-      @if (error()) {
+      @if (error() || autoSendError()) {
         <div class="verify-alert alert-error" role="alert">
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 8v5" /><path d="M12 16h.01" /></svg>
-          <span>{{ error() }}</span>
+          <span>{{ error() || autoSendError() }}</span>
         </div>
       }
 

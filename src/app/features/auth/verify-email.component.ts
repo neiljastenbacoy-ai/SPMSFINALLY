@@ -1,9 +1,9 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { AuthService } from '../../core/services/auth.service';
+import { AuthService, VERIFICATION_SEND_COOLDOWN_MS } from '../../core/services/auth.service';
 import { ThemeService } from '../../core/services/theme.service';
 
-const RESEND_COOLDOWN_SECONDS = 30;
+const RESEND_COOLDOWN_SECONDS = Math.ceil(VERIFICATION_SEND_COOLDOWN_MS / 1000);
 
 @Component({
   selector: 'app-verify-email',
@@ -27,11 +27,16 @@ export class VerifyEmailComponent {
   readonly notice = signal('');
   readonly hint = signal('');
   readonly cooldown = signal(0);
+  readonly autoSendError = computed(() => {
+    const code = this.auth.verificationSendError();
+    return code ? this.messageFor({ code }, 'send') : '';
+  });
 
   private cooldownTimer: ReturnType<typeof setInterval> | null = null;
 
   constructor() {
     this.destroyRef.onDestroy(() => this.clearCooldown());
+    this.syncCooldownFromService();
     if (this.route.snapshot.queryParamMap.get('verified') === '1') {
       void this.completeVerificationFromLink();
     }
@@ -93,10 +98,11 @@ export class VerifyEmailComponent {
         return;
       }
       this.notice.set(`Verification email sent to ${this.email}. Check your inbox.`);
-      this.startCooldown();
+      this.startCooldown(this.auth.verificationCooldownRemaining());
     } catch (error) {
       console.error('Unable to send the verification email.', error);
       this.error.set(this.messageFor(error, 'send'));
+      this.syncCooldownFromService();
     } finally {
       this.sending.set(false);
     }
@@ -116,9 +122,14 @@ export class VerifyEmailComponent {
   }
 
   private messageFor(error: unknown, action: 'send' | 'check'): string {
-    const code = (error as { code?: string })?.code;
+    const failure = error as { code?: string; remainingSeconds?: number };
+    const code = failure?.code;
     if (code === 'auth/too-many-requests') {
       return 'Too many verification emails were requested. Wait a few minutes before trying again.';
+    }
+    if (code === 'spms/verification-cooldown') {
+      const seconds = Math.max(1, Math.ceil(Number(failure?.remainingSeconds) || RESEND_COOLDOWN_SECONDS));
+      return `Wait ${seconds} seconds before requesting another verification email.`;
     }
     if (code === 'auth/network-request-failed') {
       return 'Network error. Check your connection and try again.';
@@ -126,14 +137,23 @@ export class VerifyEmailComponent {
     if (code === 'spms/not-signed-in') {
       return 'Your session has ended. Sign in again to request a new verification link.';
     }
+    if (code === 'auth/quota-exceeded') {
+      return 'The verification email limit was reached. Try again later or contact an administrator.';
+    }
     return action === 'send'
       ? 'Could not send the verification email right now. Try again in a moment.'
       : 'Could not check your verification status right now. Try again in a moment.';
   }
 
-  private startCooldown(): void {
+  private syncCooldownFromService(): void {
+    const remaining = this.auth.verificationCooldownRemaining();
+    if (remaining > 0) this.startCooldown(remaining);
+  }
+
+  private startCooldown(seconds = RESEND_COOLDOWN_SECONDS): void {
     this.clearCooldown();
-    this.cooldown.set(RESEND_COOLDOWN_SECONDS);
+    const normalized = Math.max(1, Math.ceil(seconds || RESEND_COOLDOWN_SECONDS));
+    this.cooldown.set(normalized);
     this.cooldownTimer = setInterval(() => {
       const next = Math.max(0, this.cooldown() - 1);
       this.cooldown.set(next);
